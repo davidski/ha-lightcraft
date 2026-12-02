@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -25,9 +26,10 @@ type StateAPI interface {
 }
 
 type HAClient struct {
-	conn *websocket.Conn
-	next atomic.Int64
-	mu   sync.Mutex
+	conn       *websocket.Conn
+	url, token string
+	next       atomic.Int64
+	mu         sync.Mutex
 }
 
 type LightLocation struct {
@@ -241,7 +243,7 @@ func ConnectHA(ctx context.Context, baseURL, token string) (*HAClient, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connect HA: %w", err)
 	}
-	client := &HAClient{conn: conn}
+	client := &HAClient{conn: conn, url: baseURL, token: token}
 	var hello struct {
 		Type string `json:"type"`
 	}
@@ -269,9 +271,29 @@ func ConnectHA(ctx context.Context, baseURL, token string) (*HAClient, error) {
 
 func (c *HAClient) Close() error { return c.conn.Close() }
 
+// Call redials once when the socket has died (HA restart, idle drop) so a long-running editor recovers.
 func (c *HAClient) Call(ctx context.Context, command string, payload map[string]any) (map[string]any, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	response, err := c.call(ctx, command, payload)
+	var failed *haCommandError
+	if err == nil || errors.As(err, &failed) || c.url == "" {
+		return response, err
+	}
+	fresh, dialErr := ConnectHA(ctx, c.url, c.token)
+	if dialErr != nil {
+		return nil, fmt.Errorf("%w (reconnect: %v)", err, dialErr)
+	}
+	_ = c.conn.Close()
+	c.conn = fresh.conn
+	return c.call(ctx, command, payload)
+}
+
+type haCommandError struct{ msg string }
+
+func (e *haCommandError) Error() string { return e.msg }
+
+func (c *HAClient) call(ctx context.Context, command string, payload map[string]any) (map[string]any, error) {
 	id := c.next.Add(1)
 	message := map[string]any{"id": id, "type": command}
 	for key, value := range payload {
@@ -298,7 +320,7 @@ func (c *HAClient) Call(ctx context.Context, command string, payload map[string]
 		}
 		if success, ok := response["success"].(bool); !ok || !success {
 			message, _ := response["error"].(map[string]any)
-			return nil, fmt.Errorf("HA command %s failed: %s", command, errorMessage(message))
+			return nil, &haCommandError{fmt.Sprintf("HA command %s failed: %s", command, errorMessage(message))}
 		}
 		return response, nil
 	}
