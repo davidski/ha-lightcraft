@@ -425,6 +425,11 @@ input:disabled {
   margin-top: 0;
 }
 
+/* The destructive action sits at the far end of the row, apart from Update. */
+.form-actions .danger {
+  margin-left: auto;
+}
+
 .schedule-times label:nth-child(1) {
   grid-area: start-date;
 }
