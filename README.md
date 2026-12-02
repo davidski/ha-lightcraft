@@ -194,9 +194,9 @@ rules.
 
 Color-sequence schedules may overlap on the same lights when their priorities
 differ: the higher priority plays, and lower ones take the lights back when it
-stops. For example, a Christmas schedule (Dec 20–26, priority 1) can sit on top
-of a Winter schedule (Dec 1–Feb 28, priority 0) and the default schedule, which
-lights only what no other schedule is using. Schedules with equal priority
+stops. For example, a Christmas schedule (Dec 20–26, priority 2) can sit on top
+of a Winter schedule (Dec 1–Feb 28, priority 1) and the default schedule, which
+lights only what no other schedule is using. Priorities run 1–100 (default 1). Schedules with equal priority
 cannot overlap, and a WLED schedule never shares a light with another schedule
 except the default.
 

@@ -507,7 +507,7 @@ func (a *webApp) page(view, edit, selectedDate string) (webPage, error) {
 		if assignment.WLED != nil {
 			kind = "wled"
 		}
-		item := webAssignment{ID: id, Name: assignment.Name, Kind: kind, Sequence: assignment.Sequence, Targets: strings.Join(assignment.Targets, ";"), Start: assignment.Start, End: assignment.End, On: assignment.On, Off: assignment.Off, Finish: assignment.Finish, Enabled: assignment.Enabled, AllDay: assignment.AllDay, Fallback: assignment.Fallback, Priority: strconv.Itoa(assignment.Priority)}
+		item := webAssignment{ID: id, Name: assignment.Name, Kind: kind, Sequence: assignment.Sequence, Targets: strings.Join(assignment.Targets, ";"), Start: assignment.Start, End: assignment.End, On: assignment.On, Off: assignment.Off, Finish: assignment.Finish, Enabled: assignment.Enabled, AllDay: assignment.AllDay, Fallback: assignment.Fallback, Priority: strconv.Itoa(assignment.level())}
 		if assignment.WLED != nil {
 			item.WLEDLight, item.WLEDSelect, item.WLEDOption = assignment.WLED.Light, assignment.WLED.Select, assignment.WLED.Option
 		}
@@ -515,7 +515,7 @@ func (a *webApp) page(view, edit, selectedDate string) (webPage, error) {
 	}
 	page.Color = webColor{X: .3127, Y: .3290, Hex: "#FFFFFF"}
 	page.Sequence = webSequence{Repeat: true, Steps: []webStep{{Brightness: 100, Hold: 6, Transition: .5}}}
-	page.Assignment = webAssignment{Kind: "sequence", On: "sunset", Off: "00:00", Finish: "off", Enabled: true, Priority: "0"}
+	page.Assignment = webAssignment{Kind: "sequence", On: "sunset", Off: "00:00", Finish: "off", Enabled: true, Priority: "1"}
 	if edit != "" {
 		for _, item := range page.Colors {
 			if item.ID == edit {

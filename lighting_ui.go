@@ -166,7 +166,7 @@ func (m *statusModel) openLightingAssignmentForm(a LightingAssignment) {
 		m.lighting.openForm("assignment", []string{"Program type", "Name", "WLED light", "Preset/playlist", "Program option", "First date", "Last date", "All day", "Daily start", "Daily stop", "When schedule stops", "Schedule"}, []string{assignmentTypeWLED, a.Name, a.WLED.Light, a.WLED.Select, a.WLED.Option, a.Start, a.End, map[bool]string{true: "enabled", false: "disabled"}[a.AllDay], dailyStart, dailyStop, a.Finish, map[bool]string{true: "enabled", false: "disabled"}[a.Enabled]})
 		return
 	}
-	m.lighting.openForm("assignment", []string{"Program type", "Name", "Sequence", "Lights", "First date", "Last date", "All day", "Daily start", "Daily stop", "When schedule stops", "Schedule", "Default", "Priority"}, []string{assignmentTypeColor, a.Name, a.Sequence, strings.Join(a.Targets, ";"), a.Start, a.End, map[bool]string{true: "enabled", false: "disabled"}[a.AllDay], dailyStart, dailyStop, a.Finish, map[bool]string{true: "enabled", false: "disabled"}[a.Enabled], map[bool]string{true: "enabled", false: "disabled"}[a.Fallback], strconv.Itoa(a.Priority)})
+	m.lighting.openForm("assignment", []string{"Program type", "Name", "Sequence", "Lights", "First date", "Last date", "All day", "Daily start", "Daily stop", "When schedule stops", "Schedule", "Default", "Priority"}, []string{assignmentTypeColor, a.Name, a.Sequence, strings.Join(a.Targets, ";"), a.Start, a.End, map[bool]string{true: "enabled", false: "disabled"}[a.AllDay], dailyStart, dailyStop, a.Finish, map[bool]string{true: "enabled", false: "disabled"}[a.Enabled], map[bool]string{true: "enabled", false: "disabled"}[a.Fallback], strconv.Itoa(a.level())})
 }
 
 func (m *statusModel) switchLightingAssignmentKind(wled bool, sequence string) {
@@ -356,7 +356,7 @@ func (m *statusModel) saveLightingForm() {
 			a.Enabled = values[assignmentEnabledField] == "enabled"
 			a.Fallback = values[assignmentDefaultField] == "enabled"
 			if a.Priority, err = strconv.Atoi(values[assignmentPriorityField]); err != nil {
-				e.error = "Priority must be a whole number 0–99 (higher wins on shared lights)."
+				e.error = "Priority must be a whole number 1–100 (higher wins on shared lights)."
 				return
 			}
 		}

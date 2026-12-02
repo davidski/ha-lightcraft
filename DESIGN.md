@@ -56,7 +56,7 @@ compiled into generated scripts.
   through an explicit HA light entity, select entity, and select option. WLED
   programs belong to assignments, never to color-sequence steps.
 - Schedule layering: color-sequence assignments carry an integer `priority`
-  (0–99, default 0, higher wins) so a short schedule such as Christmas can sit
+  (1–100, default 1, higher wins; 1 is stored as an omitted `priority`) so a short schedule such as Christmas can sit
   on top of a long one such as Winter on the same lights without splitting date
   ranges. The default schedule is the lowest tier, below every priority. WLED
   assignments have no priority and keep exclusive resource ownership.
@@ -160,7 +160,7 @@ The one exception is layering: two enabled color assignments that share a light
 and overlap in dates and hours are rejected only when their priorities are
 equal (a `priority` field error); at different priorities the higher one plays.
 A WLED assignment still may not overlap any color assignment, whatever its
-priority, and a WLED or default assignment with a non-zero priority is
+priority, and a WLED or default assignment with a priority above 1 is
 rejected.
 
 A default schedule (`fallback: true` in the assignment variables) is a
@@ -216,7 +216,7 @@ turns those lights off itself.
 ## Compatibility and ownership
 
 Existing color-sequence assignments retain their data shape (`priority` is
-omitted at 0). Loading a draft or importing from HA upgrades a regular color
+omitted at the baseline 1; a stored 0 or missing value reads as 1). Loading a draft or importing from HA upgrades a regular color
 player that still has the older fixed-target form to the dynamic player, so
 drafts saved before priorities validate and republish without edits. WLED assignments are additive and require a valid `light.*` entity,
 `select.*` entity, and currently available select option when HA inventory is

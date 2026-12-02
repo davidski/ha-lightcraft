@@ -53,8 +53,14 @@ type LightingAssignment struct {
 	// Fallback (shown as Default) lights only the targets no other running or
 	// paused assignment owns, so it never conflicts with regular assignments.
 	Fallback bool `json:"fallback,omitempty"`
-	// Priority layers color schedules: on a shared light the higher one plays.
+	// Priority layers color schedules (1–100): on a shared light the higher one
+	// plays. 1 is stored as 0 and omitted, so baseline schedules keep their YAML.
 	Priority int `json:"priority,omitempty"`
+}
+
+// level is the schedule's 1–100 priority; a stored 0 means the baseline 1.
+func (a LightingAssignment) level() int {
+	return max(a.Priority, 1)
 }
 
 var entityName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -84,11 +90,11 @@ func (a LightingAssignment) Validate() error {
 		return fieldErrorf("schedule_title", "assignment needs a name")
 	}
 	switch {
-	case a.Priority < 0 || a.Priority > 99:
-		return fieldErrorf("priority", "priority must be 0–99")
-	case a.Priority != 0 && a.WLED != nil:
+	case a.Priority < 0 || a.Priority > 100:
+		return fieldErrorf("priority", "priority must be 1–100")
+	case a.level() != 1 && a.WLED != nil:
 		return fieldErrorf("priority", "WLED schedules have no priority")
-	case a.Priority != 0 && a.Fallback:
+	case a.level() != 1 && a.Fallback:
 		return fieldErrorf("priority", "the default schedule is always the lowest priority")
 	}
 	if a.WLED != nil {
@@ -430,7 +436,7 @@ func assignmentTier(a LightingAssignment) int {
 	if a.Fallback {
 		return math.MinInt
 	}
-	return a.Priority
+	return a.level()
 }
 
 // outranks reports whether b's lights come before a's. Every regular
@@ -441,7 +447,7 @@ func outranks(b, a LightingAssignment) bool {
 	if a.Fallback {
 		return !b.Fallback
 	}
-	if b.Fallback || a.WLED != nil || b.WLED != nil || b.Priority <= a.Priority {
+	if b.Fallback || a.WLED != nil || b.WLED != nil || b.level() <= a.level() {
 		return false
 	}
 	for _, light := range a.Targets {
@@ -650,6 +656,9 @@ func saveLightingAssignment(bundle Bundle, a LightingAssignment) (Bundle, error)
 		return Bundle{}, err
 	}
 	a = normalized
+	if a.level() == 1 {
+		a.Priority = 0
+	}
 	if a.WLED == nil {
 		if _, ok := colorSequences(bundle)[a.Sequence]; !ok {
 			return Bundle{}, fieldErrorf("sequence", "sequence %q is missing", a.Sequence)
@@ -892,7 +901,7 @@ func assignmentMinutes(a LightingAssignment, minute int) bool {
 func assignmentsOverlap(a, b LightingAssignment) bool {
 	// Only one default exists (validateLighting), and it never conflicts;
 	// color schedules at different priorities layer rather than conflict.
-	if !a.Enabled || !b.Enabled || a.Fallback || b.Fallback || a.WLED == nil && b.WLED == nil && a.Priority != b.Priority {
+	if !a.Enabled || !b.Enabled || a.Fallback || b.Fallback || a.WLED == nil && b.WLED == nil && a.level() != b.level() {
 		return false
 	}
 	shared := false
@@ -985,7 +994,7 @@ func validateLighting(bundle Bundle) error {
 		for otherID, other := range assignments {
 			if id < otherID && assignmentsOverlap(a, other) {
 				if a.WLED == nil && other.WLED == nil {
-					return fieldErrorf("priority", "%s and %s overlap on the same light at priority %d; choose a different priority, dates, hours, or lights", a.Name, other.Name, a.Priority)
+					return fieldErrorf("priority", "%s and %s overlap on the same light at priority %d; choose a different priority, dates, hours, or lights", a.Name, other.Name, a.level())
 				}
 				return fmt.Errorf("%s and %s overlap on the same light; choose different dates, hours, or lights", a.Name, other.Name)
 			}

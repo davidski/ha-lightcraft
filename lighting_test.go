@@ -1245,7 +1245,7 @@ func TestFallbackAssignmentRules(t *testing.T) {
 		t.Fatalf("looping default rejected; preemption restarts it with fewer lights: %v", err)
 	}
 	ranked := lightingAssignments(b)["exterior_default"]
-	ranked.Priority = 1
+	ranked.Priority = 2
 	if _, err := saveLightingAssignment(b, ranked); errorField(err) != "priority" {
 		t.Fatalf("default with a priority: %v", err)
 	}
@@ -1328,19 +1328,39 @@ func TestSchedulePriorityOverlapRules(t *testing.T) {
 	b := testFallbackBundle(t)
 	eve := testLightingAssignment()
 	eve.ID, eve.Name, eve.Targets, eve.Start, eve.End = "christmas_eve", "Christmas eve", []string{"light.accent_one", "light.accent_two"}, "12-20", "12-26"
-	if _, err := saveLightingAssignment(b, eve); errorField(err) != "priority" || !strings.Contains(err.Error(), "at priority 0") {
+	if _, err := saveLightingAssignment(b, eve); errorField(err) != "priority" || !strings.Contains(err.Error(), "at priority 1") {
 		t.Fatalf("same-priority overlap: %v", err)
 	}
+	// An explicit 1 is the baseline: stored as 0, so it still overlaps.
 	eve.Priority = 1
-	if _, err := saveLightingAssignment(b, eve); err != nil {
+	if _, err := saveLightingAssignment(b, eve); errorField(err) != "priority" {
+		t.Fatalf("explicit priority 1 did not match the baseline: %v", err)
+	}
+	eve.Priority = 2
+	saved, err := saveLightingAssignment(b, eve)
+	if err != nil {
 		t.Fatalf("different-priority overlap rejected: %v", err)
 	}
-	eve.Priority = -1
-	if errorField(eve.Validate()) != "priority" {
-		t.Fatal("negative priority accepted")
+	if got := lightingAssignments(saved)["christmas_eve"].level(); got != 2 {
+		t.Fatalf("saved level = %d, want 2", got)
+	}
+	baseline := eve
+	baseline.ID, baseline.Name, baseline.Start, baseline.End, baseline.Priority = "spring", "Spring", "04-01", "04-02", 1
+	if saved, err = saveLightingAssignment(b, baseline); err != nil || lightingAssignments(saved)["spring"].Priority != 0 {
+		t.Fatalf("priority 1 not stored as the omitted baseline: %v", err)
+	}
+	for _, bad := range []int{-1, 101} {
+		eve.Priority = bad
+		if errorField(eve.Validate()) != "priority" {
+			t.Fatalf("priority %d accepted", bad)
+		}
+	}
+	eve.Priority = 100
+	if err := eve.Validate(); err != nil {
+		t.Fatalf("priority 100 rejected: %v", err)
 	}
 	wled := testWLEDAssignment()
-	wled.Priority = 1
+	wled.Priority = 2
 	if err := wled.Validate(); errorField(err) != "priority" {
 		t.Fatalf("WLED priority: %v", err)
 	}
@@ -1352,12 +1372,12 @@ func TestSchedulePriorityOverlapRules(t *testing.T) {
 	}
 }
 
-// Default, winter (P0) and Christmas (P1) share the exterior lights.
+// Default, winter (P1) and Christmas (P2) share the exterior lights.
 func testPriorityBundle(t *testing.T) Bundle {
 	t.Helper()
 	b := testFallbackBundle(t)
 	eve := testLightingAssignment()
-	eve.ID, eve.Name, eve.Targets, eve.Start, eve.End, eve.Priority = "christmas_eve", "Christmas eve", []string{"light.accent_one", "light.accent_two"}, "12-20", "12-26", 1
+	eve.ID, eve.Name, eve.Targets, eve.Start, eve.End, eve.Priority = "christmas_eve", "Christmas eve", []string{"light.accent_one", "light.accent_two"}, "12-20", "12-26", 2
 	b, err := saveLightingAssignment(b, eve)
 	if err != nil {
 		t.Fatal(err)
@@ -1410,7 +1430,7 @@ func TestPriorityControllerPreemptsLowerTiers(t *testing.T) {
 	// Christmas is the top tier: nothing above it, so no ownership subtraction.
 	eveFree := ""
 	for i := range actions {
-		if strings.Contains(block(actions, i), `"priority":1`) && i+1 < len(actions) {
+		if strings.Contains(block(actions, i), `"priority":2`) && i+1 < len(actions) {
 			eveFree = block(actions, i+1)
 			break
 		}
@@ -1456,7 +1476,7 @@ func TestRegenerateAssignmentControlsUpgradesFixedTargetPlayer(t *testing.T) {
 func TestTUIPriorityFieldRoundTrips(t *testing.T) {
 	m := statusModel{bundle: testPriorityBundle(t), width: 100, height: 30}
 	m.editLightingAssignment("christmas_eve")
-	if m.lighting.fields[assignmentPriorityField].Value() != "1" {
+	if m.lighting.fields[assignmentPriorityField].Value() != "2" {
 		t.Fatalf("priority field = %q", m.lighting.fields[assignmentPriorityField].Value())
 	}
 	m.lighting.fields[assignmentPriorityField].SetValue("high")
@@ -1464,9 +1484,9 @@ func TestTUIPriorityFieldRoundTrips(t *testing.T) {
 	if !strings.Contains(m.lighting.error, "whole number") {
 		t.Fatalf("non-numeric priority: %q", m.lighting.error)
 	}
-	m.lighting.fields[assignmentPriorityField].SetValue("0")
+	m.lighting.fields[assignmentPriorityField].SetValue("1")
 	m.saveLightingForm()
-	if !strings.Contains(m.lighting.error, "at priority 0") {
+	if !strings.Contains(m.lighting.error, "at priority 1") {
 		t.Fatalf("same-priority overlap saved from TUI: %q", m.lighting.error)
 	}
 	m.lighting.fields[assignmentPriorityField].SetValue("2")
