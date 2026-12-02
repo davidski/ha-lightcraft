@@ -1083,8 +1083,8 @@ func (a *webApp) controlPlayback(w http.ResponseWriter, r *http.Request) {
 		} else if action != "pause" {
 			return Bundle{}, fmt.Errorf("unsupported playback action")
 		}
-		if form.Get("confirmation") != strings.ToUpper(action) {
-			return Bundle{}, fmt.Errorf("type %s to confirm", strings.ToUpper(action))
+		if form.Get("confirm") != "live" {
+			return Bundle{}, fmt.Errorf("confirm that this will change live lights")
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()

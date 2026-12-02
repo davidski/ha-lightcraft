@@ -723,6 +723,14 @@ func TestWebScheduleLightPickerAndPlayback(t *testing.T) {
 	if scheduleStart < 0 || scheduleEnd < 0 || !strings.Contains(body[scheduleStart:scheduleStart+scheduleEnd], `<div class="form-actions"><button>Update draft</button><details class="confirm-delete"><summary class="button danger">Delete schedule</summary>`) || !strings.Contains(body[scheduleStart:scheduleStart+scheduleEnd], `formaction="/schedule/delete" formnovalidate>Confirm delete</button>`) || strings.Contains(body, "confirm('Delete this schedule") {
 		t.Fatalf("schedule update action is not inside the editor form: %s", body)
 	}
+	// An unclosed form-actions row swallowed everything after the form (Live playback heading).
+	if !strings.Contains(body[scheduleStart:scheduleStart+scheduleEnd], `</details></div>`) {
+		t.Fatalf("schedule form-actions row is not closed before </form>")
+	}
+	live := body[scheduleStart+scheduleEnd:]
+	if !strings.Contains(live, `</form><h3>Live playback</h3><form class="live-actions"`) || !strings.Contains(live, `name="confirm" type="checkbox" value="live" required>This will change live lights`) || !strings.Contains(live, `aria-label="Play (resume schedule)"`) || !strings.Contains(live, `aria-label="Stop (pause schedule)"`) || strings.Contains(live, "Type PAUSE") || strings.Contains(live, "Type RESUME") {
+		t.Fatalf("live playback controls missing or still use typed confirmation: %s", live)
+	}
 	response = httptest.NewRecorder()
 	request = httptest.NewRequest(http.MethodGet, "/?view=sequences&edit=red_loop", nil)
 	request.Host = "127.0.0.1:8080"
@@ -828,7 +836,13 @@ func TestWebScheduleLightPickerAndPlayback(t *testing.T) {
 	}
 	api.states["input_select.lighting_assignment_porch"] = LightState{EntityID: "input_select.lighting_assignment_porch", State: "idle", Attribute: map[string]any{}}
 	postForm(t, handler, "/playback", url.Values{
-		"token": {app.token}, "hash": {app.bundle.Hash}, "id": {"porch"}, "action": {"pause"}, "confirmation": {"PAUSE"},
+		"token": {app.token}, "hash": {app.bundle.Hash}, "id": {"porch"}, "action": {"pause"},
+	}, http.StatusSeeOther)
+	if len(api.calls) != 0 {
+		t.Fatalf("playback ran without the live-lights confirmation: %#v", api.calls)
+	}
+	postForm(t, handler, "/playback", url.Values{
+		"token": {app.token}, "hash": {app.bundle.Hash}, "id": {"porch"}, "action": {"pause"}, "confirm": {"live"},
 	}, http.StatusSeeOther)
 	if !api.called("input_select", "select_option", "input_select.lighting_assignment_porch") {
 		t.Fatalf("playback calls = %#v", api.calls)
