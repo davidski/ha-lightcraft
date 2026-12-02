@@ -1753,7 +1753,7 @@ func colorID(name string) string {
 	for _, r := range name {
 		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
 			result.WriteRune(r)
-		} else if result.Len() > 0 {
+		} else if result.Len() > 0 && !strings.HasSuffix(result.String(), "_") {
 			result.WriteByte('_')
 		}
 	}

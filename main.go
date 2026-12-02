@@ -23,17 +23,34 @@ func main() {
 		}
 		return
 	}
-	if len(args) > 0 && (args[0] == "color" || args[0] == "sequence") {
+	if len(args) > 0 && (args[0] == "color" || args[0] == "sequence" || args[0] == "schedule") {
 		runEditMain(args[0], args[1:])
 		return
 	}
-	command := "tui"
+	command, explicit := "tui", false
 	if len(args) > 0 {
 		switch args[0] {
 		case "import", "publish", "tui":
-			command = args[0]
+			command, explicit = args[0], true
 			args = args[1:]
 		}
+	}
+	flag.Usage = func() {
+		fmt.Fprintf(os.Stderr, `Usage: %s [command] [flags]
+
+Commands:
+  tui (default)  interactive terminal editor
+  web            local web editor
+  import         pull Home Assistant YAML into the draft
+  publish        publish the draft to Home Assistant (--yes to skip the prompt)
+  color     list | set <id> | delete <id>
+  sequence  list | show <id> | set <id> | delete <id>
+  schedule  list | show <id> | set <id> | delete <id>
+            (set takes <id> or --id, else derives the id from --name)
+
+Flags:
+`, os.Args[0])
+		flag.PrintDefaults()
 	}
 	draft := flag.String("data", "data", "root directory containing Lightcraft data")
 	source := flag.String("source", "", "directory for pulled Home Assistant YAML files during import")
@@ -47,6 +64,21 @@ func main() {
 	sshUser := flag.String("ssh-user", os.Getenv("HOMEASSISTANT_SSH_USER"), "SSH user for native HA YAML")
 	haConfigDir := flag.String("ha-config-dir", os.Getenv("HOMEASSISTANT_CONFIG_DIR"), "remote HA configuration directory, e.g. /config")
 	if err := flag.CommandLine.Parse(args); err != nil {
+		os.Exit(2)
+	}
+	if !explicit && flag.NArg() > 0 {
+		// Flags may precede the command, e.g. `--yes publish`.
+		switch flag.Arg(0) {
+		case "import", "publish", "tui":
+			command = flag.Arg(0)
+			if err := flag.CommandLine.Parse(flag.Args()[1:]); err != nil {
+				os.Exit(2)
+			}
+		}
+	}
+	if flag.NArg() > 0 {
+		fmt.Fprintf(os.Stderr, "unexpected argument %q\n", flag.Arg(0))
+		flag.Usage()
 		os.Exit(2)
 	}
 	sourceSet, baselineSet := false, false

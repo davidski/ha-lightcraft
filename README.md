@@ -81,7 +81,7 @@ Use `web --listen ADDRESS` to intentionally bind another address.
 
 #### Command-line editing
 
-Edit reusable colors and color sequences in the draft without a UI:
+Edit colors, color sequences and schedules in the draft without a UI:
 
 ```sh
 ha-lightcraft color list
@@ -92,13 +92,33 @@ ha-lightcraft sequence show glow
 ha-lightcraft sequence set glow --name "Glow" --repeat \
   --step sunset:200:10:2 --step dusk:120:8:1
 ha-lightcraft sequence delete glow
+ha-lightcraft schedule list
+ha-lightcraft schedule show st_patricks_day
+ha-lightcraft schedule set --id st_patricks_day --name "St. Patrick's Day" \
+  --sequence glow --target light.porch --target light.front_door \
+  --start 3-17 --end 3-17 --all-day --priority 5
+ha-lightcraft schedule set st_patricks_day --disabled
+ha-lightcraft schedule delete st_patricks_day
+ha-lightcraft publish --yes
 ```
+
+Schedule flags: `--name`, `--sequence`, `--target` (repeatable `light.*`),
+`--start`/`--end` (`M-D` annually or `YYYY-M-D` once), `--on` (`HH:MM` or
+`sunset`), `--off`, `--all-day`, `--finish off|leave`, `--priority 1-100`,
+`--fallback`, `--enabled`/`--disabled`, and `--wled-light`, `--wled-select`,
+`--wled-option` for WLED presets. Setting an existing schedule changes only the
+flags given. The CLI is offline, so unlike the web editor it does not check
+targets against Home Assistant. An id can be the positional argument or `--id`;
+without either, `set` derives it from `--name`.
 
 Each step is `color_id:brightness(1-255):hold_seconds:transition_seconds`; its
 name and XY come from the color catalog. Every command accepts `--data` (default
 `data`). Edits change the draft only (a running web editor picks them up);
 `publish` stays a separate step. Deleting a color used by a sequence, or a
-sequence used by a schedule, is refused.
+sequence used by a schedule, is refused. `publish --yes` runs without a
+terminal; deleted schedules still need `--delete` (e.g.
+`--delete scripts:lighting_assignment_x,helpers:lighting_assignment_x`, plus
+`automations:lighting_assignments` when it was the last schedule).
 
 ## Running the application
 
