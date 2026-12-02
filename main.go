@@ -23,6 +23,10 @@ func main() {
 		}
 		return
 	}
+	if len(args) > 0 && (args[0] == "color" || args[0] == "sequence") {
+		runEditMain(args[0], args[1:])
+		return
+	}
 	command := "tui"
 	if len(args) > 0 {
 		switch args[0] {

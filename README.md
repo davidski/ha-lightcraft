@@ -79,6 +79,27 @@ beside its full contents and publish changes.
 
 Use `web --listen ADDRESS` to intentionally bind another address.
 
+#### Command-line editing
+
+Edit reusable colors and color sequences in the draft without a UI:
+
+```sh
+ha-lightcraft color list
+ha-lightcraft color set sunset --name "Sunset" --x 0.5 --y 0.4
+ha-lightcraft color delete sunset
+ha-lightcraft sequence list
+ha-lightcraft sequence show glow
+ha-lightcraft sequence set glow --name "Glow" --repeat \
+  --step sunset:200:10:2 --step dusk:120:8:1
+ha-lightcraft sequence delete glow
+```
+
+Each step is `color_id:brightness(1-255):hold_seconds:transition_seconds`; its
+name and XY come from the color catalog. Every command accepts `--data` (default
+`data`). Edits change the draft only (a running web editor picks them up);
+`publish` stays a separate step. Deleting a color used by a sequence, or a
+sequence used by a schedule, is refused.
+
 ## Running the application
 
 ### Supported environment variables:

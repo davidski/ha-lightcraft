@@ -97,6 +97,16 @@ HA package -> `<data>/current` -> `<data>/proposed` -> TUI/web edit -> native HA
                                                                          rollback on error
 ```
 
+The `color` and `sequence` subcommands (`cli_edit.go`) are a third draft
+editor. They load `<data>/proposed` with `LoadDraftBundle`, mutate with the same
+helpers as the web editor (`upsertColor`, `saveColorSequence`, and the deletes),
+then run `ValidateBundle` and `validateLighting` and save with
+`SaveBundleAtWithReferences`, so a running web editor reloads the change from
+disk. They write only the draft and never publish. A color delete is refused
+while any sequence step carries its name (steps copy name and XY, so the catalog
+holds no id link); a sequence delete is refused while a schedule uses it. Steps
+take name and XY from the catalog, as the web form does.
+
 An empty local workspace is a valid web starting state; the web Home Assistant
 view offers an import that refreshes both snapshots and merges colors from
 Home Assistant into the local catalog, with imported values winning on matching
