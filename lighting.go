@@ -53,6 +53,8 @@ type LightingAssignment struct {
 	// Fallback (shown as Default) lights only the targets no other running or
 	// paused assignment owns, so it never conflicts with regular assignments.
 	Fallback bool `json:"fallback,omitempty"`
+	// Priority layers color schedules: on a shared light the higher one plays.
+	Priority int `json:"priority,omitempty"`
 }
 
 var entityName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -80,6 +82,14 @@ func (s ColorSequence) Validate() error {
 func (a LightingAssignment) Validate() error {
 	if !entityName.MatchString(a.ID) || strings.TrimSpace(a.Name) == "" {
 		return fieldErrorf("schedule_title", "assignment needs a name")
+	}
+	switch {
+	case a.Priority < 0 || a.Priority > 99:
+		return fieldErrorf("priority", "priority must be 0–99")
+	case a.Priority != 0 && a.WLED != nil:
+		return fieldErrorf("priority", "WLED schedules have no priority")
+	case a.Priority != 0 && a.Fallback:
+		return fieldErrorf("priority", "the default schedule is always the lowest priority")
 	}
 	if a.WLED != nil {
 		if a.Fallback {
@@ -337,10 +347,17 @@ func assignmentScript(a LightingAssignment) map[string]any {
 			},
 		}
 	}
-	// A default player receives its unowned lights from the controller.
+	return colorPlayer(a, true)
+}
+
+// colorPlayer plays a sequence on the lights the controller passes, which
+// leave out lights a higher tier owns.
+// ponytail: dynamic=false is the fixed-target regular player of drafts saved
+// before priorities, kept only so regenerateAssignmentControls can upgrade it.
+func colorPlayer(a LightingAssignment, dynamic bool) map[string]any {
 	targets, mode := "{{ assignment.targets }}", "single"
 	var sequence []any
-	if a.Fallback {
+	if dynamic {
 		targets, mode = "{{ lights }}", "restart"
 		sequence = append(sequence, map[string]any{"condition": "template", "value_template": "{{ lights | count > 0 }}"})
 	}
@@ -393,14 +410,14 @@ func assignmentResources(a LightingAssignment) []string {
 	return resources
 }
 
-func assignmentStopActions(a LightingAssignment, lights any) []any {
+func assignmentStopActions(a LightingAssignment, lights any, guard string) []any {
 	player := "script." + assignmentPrefix + a.ID
 	status := "input_select." + assignmentPrefix + a.ID
 	stop := []any{map[string]any{"action": "script.turn_off", "target": map[string]any{"entity_id": player}}}
 	if a.Finish == "off" {
 		off := any(map[string]any{"action": "light.turn_off", "target": map[string]any{"entity_id": lights}})
-		if a.Fallback {
-			off = map[string]any{"if": "{{ free | count > 0 }}", "then": []any{off}}
+		if guard != "" {
+			off = map[string]any{"if": guard, "then": []any{off}}
 		}
 		stop = append(stop, off)
 	}
@@ -408,49 +425,99 @@ func assignmentStopActions(a LightingAssignment, lights any) []any {
 	return []any{map[string]any{"if": "{{ is_state('" + player + "', 'on') or is_state('" + status + "', 'running') }}", "then": stop}}
 }
 
-// One short controller serializes handoffs: stop every expired player before
-// starting any new one, then let defaults fill the lights no player owns.
-// Playback itself runs independently in per-target scripts. Queued mode keeps
-// the release trigger fired by this run's own stops for a follow-up run.
-func lightingController(bundle Bundle) map[string]any {
-	assignments := lightingAssignments(bundle)
-	var stopActions, startActions, fallbackActions []any
-	var statusIDs, regularIDs []string
-	var owned []string
-	for _, id := range lightingIDs(bundle, 1) {
-		status := "input_select." + assignmentPrefix + id
-		statusIDs = append(statusIDs, status)
-		if a := assignments[id]; !a.Fallback {
-			regularIDs = append(regularIDs, status)
-			owned = append(owned, "(expand("+stringMustJSON(assignmentTargetLights(a))+") | map(attribute='entity_id') | list if not is_state('"+status+"', 'idle') else [])")
+// assignmentTier orders playback: higher priorities first, the default last.
+func assignmentTier(a LightingAssignment) int {
+	if a.Fallback {
+		return math.MinInt
+	}
+	return a.Priority
+}
+
+// outranks reports whether b's lights come before a's. Every regular
+// schedule, WLED included, outranks the default; a color schedule outranks a
+// lower-priority one it shares a light with. WLED has no other tier because
+// it may not overlap color schedules at all.
+func outranks(b, a LightingAssignment) bool {
+	if a.Fallback {
+		return !b.Fallback
+	}
+	if b.Fallback || a.WLED != nil || b.WLED != nil || b.Priority <= a.Priority {
+		return false
+	}
+	for _, light := range a.Targets {
+		if containsString(b.Targets, light) {
+			return true
 		}
 	}
-	free := fallbackFreeTemplate(owned)
-	for _, id := range lightingIDs(bundle, 1) {
+	return false
+}
+
+// One short controller serializes handoffs: stop every expired player before
+// starting any new one, highest tier first, so each color player receives its
+// targets minus the lights an active higher tier owns; the default is the
+// lowest tier. A higher tier claiming (helper leaves idle) or releasing
+// (helper returns to idle) lights restarts the lower players that share them
+// with recomputed lights. Playback itself runs independently in per-target
+// scripts. Queued mode keeps the claim and release triggers fired by this
+// run's own helper changes for a follow-up run.
+func lightingController(bundle Bundle) map[string]any {
+	assignments := lightingAssignments(bundle)
+	byID := lightingIDs(bundle, 1)
+	ids := append([]string(nil), byID...)
+	sort.SliceStable(ids, func(i, j int) bool { return assignmentTier(assignments[ids[i]]) > assignmentTier(assignments[ids[j]]) })
+	helper := func(id string) string { return "input_select." + assignmentPrefix + id }
+	lightsWhile := func(id, state string) string {
+		return "(expand(" + stringMustJSON(assignmentTargetLights(assignments[id])) + ") | map(attribute='entity_id') | list if " + state + " else [])"
+	}
+	var stopActions, startActions, fallbackActions []any
+	var statusIDs []string
+	owner := map[string]bool{}
+	for _, id := range byID {
+		statusIDs = append(statusIDs, helper(id))
+	}
+	for _, id := range ids {
 		a := assignments[id]
-		status, player := "input_select."+assignmentPrefix+id, "script."+assignmentPrefix+id
+		status, player := helper(id), "script."+assignmentPrefix+id
 		eligible := []any{map[string]any{"condition": "template", "value_template": assignmentActiveTemplate()}, map[string]any{"condition": "template", "value_template": "{{ not is_state('" + status + "', 'paused') }}"}}
 		notEligible := []any{map[string]any{"condition": "not", "conditions": []any{map[string]any{"condition": "and", "conditions": eligible}}}}
 		running := map[string]any{"action": "input_select.select_option", "target": map[string]any{"entity_id": status}, "data": map[string]any{"option": "running"}}
-		if a.Fallback {
-			// Separate blocks: free reads assignment.
-			variables := map[string]any{"variables": map[string]any{"assignment": jsonValue(a)}}
-			start := map[string]any{"action": "script.turn_on", "target": map[string]any{"entity_id": player}, "data": map[string]any{"variables": map[string]any{"lights": "{{ free }}"}}}
-			refresh := []any{map[string]any{"condition": "or", "conditions": []any{
-				map[string]any{"condition": "state", "entity_id": player, "state": "off"},
-				map[string]any{"condition": "trigger", "id": "release"},
-			}}}
-			fallbackActions = append(fallbackActions, variables, map[string]any{"variables": map[string]any{"free": free}}, map[string]any{"choose": []any{
-				map[string]any{"conditions": notEligible, "sequence": assignmentStopActions(a, "{{ free }}")},
-				map[string]any{"conditions": append(append([]any(nil), eligible...), refresh...), "sequence": []any{running, start}},
-			}})
+		variables := map[string]any{"variables": map[string]any{"assignment": jsonValue(a)}}
+		playerOff := map[string]any{"condition": "state", "entity_id": player, "state": "off"}
+		if a.WLED != nil {
+			branch := map[string]any{"conditions": append(append([]any(nil), eligible...), playerOff), "sequence": []any{running, map[string]any{"action": "script.turn_on", "target": map[string]any{"entity_id": player}}}}
+			stopActions = append(stopActions, variables, map[string]any{"if": notEligible, "then": assignmentStopActions(a, assignmentTargetLights(a), "")})
+			startActions = append(startActions, variables, map[string]any{"choose": []any{branch}})
 			continue
 		}
-		conditions := append(append([]any(nil), eligible...), map[string]any{"condition": "state", "entity_id": player, "state": "off"})
-		branch := map[string]any{"conditions": conditions, "sequence": []any{running, map[string]any{"action": "script.turn_on", "target": map[string]any{"entity_id": player}}}}
-		variables := map[string]any{"variables": map[string]any{"assignment": jsonValue(a)}}
-		stopActions = append(stopActions, variables, map[string]any{"if": notEligible, "then": assignmentStopActions(a, assignmentTargetLights(a))})
-		startActions = append(startActions, variables, map[string]any{"choose": []any{branch}})
+		var higher, lower, higherIDs []string
+		for _, otherID := range byID {
+			other := assignments[otherID]
+			if outranks(other, a) {
+				higher = append(higher, lightsWhile(otherID, "not is_state('"+helper(otherID)+"', 'idle')"))
+				higherIDs = append(higherIDs, helper(otherID))
+				owner[helper(otherID)] = true
+			} else if outranks(a, other) {
+				lower = append(lower, lightsWhile(otherID, "is_state('"+helper(otherID)+"', 'running')"))
+			}
+		}
+		// Separate blocks: free reads assignment, off reads free.
+		free := map[string]any{"variables": map[string]any{"free": fallbackFreeTemplate(higher)}}
+		stopVars, off := []any{variables, free}, "free"
+		if len(lower) > 0 {
+			stopVars, off = append(stopVars, map[string]any{"variables": map[string]any{"off": releaseOffTemplate(status, lower)}}), "off"
+		}
+		stop := assignmentStopActions(a, "{{ "+off+" }}", "{{ "+off+" | count > 0 }}")
+		refresh := any(playerOff)
+		if len(higherIDs) > 0 {
+			refresh = map[string]any{"condition": "or", "conditions": []any{playerOff, map[string]any{"condition": "template", "value_template": "{{ trigger.id in ['claim', 'release'] and trigger.entity_id in " + stringMustJSON(higherIDs) + " }}"}}}
+		}
+		start := map[string]any{"conditions": append(append([]any(nil), eligible...), refresh), "sequence": []any{running, map[string]any{"action": "script.turn_on", "target": map[string]any{"entity_id": player}, "data": map[string]any{"variables": map[string]any{"lights": "{{ free }}"}}}}}
+		if a.Fallback {
+			fallbackActions = append(append(fallbackActions, stopVars...), map[string]any{"choose": []any{map[string]any{"conditions": notEligible, "sequence": stop}, start}})
+			continue
+		}
+		stopActions = append(append(stopActions, stopVars...), map[string]any{"if": notEligible, "then": stop})
+		startActions = append(startActions, variables, free, map[string]any{"choose": []any{start}})
 	}
 	triggers := []any{map[string]any{"trigger": "homeassistant", "event": "start"}, map[string]any{"trigger": "time_pattern", "minutes": "/5"}, map[string]any{"trigger": "event", "event_type": "automation_reloaded"}}
 	var actions []any
@@ -463,11 +530,29 @@ func lightingController(bundle Bundle) map[string]any {
 			"sequence": []any{map[string]any{"action": "input_select.select_option", "target": map[string]any{"entity_id": "{{ repeat.item }}"}, "data": map[string]any{"option": "idle"}}},
 		}}}})
 	}
-	if len(fallbackActions) > 0 && len(regularIDs) > 0 {
-		triggers = append(triggers, map[string]any{"trigger": "state", "entity_id": regularIDs, "to": "idle", "id": "release"})
+	var owners []string
+	for _, status := range statusIDs {
+		if owner[status] {
+			owners = append(owners, status)
+		}
+	}
+	if len(owners) > 0 {
+		triggers = append(triggers, map[string]any{"trigger": "state", "entity_id": owners, "to": "idle", "id": "release"}, map[string]any{"trigger": "state", "entity_id": owners, "from": "idle", "id": "claim"})
 	}
 	actions = append(append(append(actions, stopActions...), startActions...), fallbackActions...)
 	return map[string]any{"id": lightingControllerID, "alias": "Lighting assignment schedules", "mode": "queued", "max": 10, "triggers": triggers, "actions": actions}
+}
+
+// releaseOffTemplate keeps finish=off away from lights a running lower tier
+// takes back once this player releases them. A pause keeps them owned, so it
+// turns all of free off. Group members count, so a Zigbee2MQTT group default
+// keeps its members.
+func releaseOffTemplate(status string, lower []string) string {
+	return "{% set ns = namespace(taken=[]) %}" +
+		"{% for light in " + strings.Join(lower, " + ") + " %}" +
+		"{% set ns.taken = ns.taken + [light] + (state_attr(light, 'group_entities') or []) %}" +
+		"{% endfor %}" +
+		"{{ free if is_state('" + status + "', 'paused') else free | reject('in', ns.taken) | list }}"
 }
 
 // expand() opens HA group helpers but returns integration groups (Zigbee2MQTT)
@@ -593,7 +678,8 @@ func saveLightingAssignment(bundle Bundle, a LightingAssignment) (Bundle, error)
 
 // regenerateAssignmentControls adds the playback helper and controller branch
 // for assignment players that arrived without them, e.g. scripts added on the
-// HA side. Matching entries are left unchanged.
+// HA side, and upgrades fixed-target color players to the dynamic ones every
+// tier needs. Other matching entries are left unchanged.
 func regenerateAssignmentControls(bundle Bundle) (Bundle, error) {
 	assignments := lightingAssignments(bundle)
 	if len(assignments) == 0 {
@@ -613,6 +699,12 @@ func regenerateAssignmentControls(bundle Bundle) (Bundle, error) {
 		}
 	}
 	result.Files[Helpers] = Config{Kind: Helpers, Data: helpers}
+	scripts, _ := result.Files[Scripts].Data.(map[string]any)
+	for id, a := range assignments {
+		if a.WLED == nil && stringMustJSON(scripts[assignmentPrefix+id]) == stringMustJSON(colorPlayer(a, false)) {
+			scripts[assignmentPrefix+id] = assignmentScript(a)
+		}
+	}
 	controller := lightingController(result)
 	if stringMustJSON(bundleEntries(result)[ConfigRef{Automations, lightingControllerID}]) == stringMustJSON(controller) {
 		return withHash(result)
@@ -694,11 +786,12 @@ func assignmentDateActive(a LightingAssignment, date time.Time) bool {
 const scheduleAgendaDays = 14
 
 type scheduleAgendaItem struct {
-	ID      string
-	Name    string
-	Time    string
-	Targets string
-	Default bool
+	ID       string
+	Name     string
+	Time     string
+	Targets  string
+	Default  bool
+	Priority int
 }
 
 type scheduleAgendaDay struct {
@@ -733,18 +826,23 @@ func scheduleAgenda(assignments map[string]LightingAssignment, start time.Time) 
 		for _, assignment := range assignments {
 			if assignment.Enabled && assignmentDateActive(assignment, date) {
 				day.Items = append(day.Items, scheduleAgendaItem{
-					ID:      assignment.ID,
-					Name:    assignment.Name,
-					Time:    assignmentTimeLabel(assignment),
-					Targets: assignmentTargetLabel(assignment),
-					Default: assignment.Fallback,
+					ID:       assignment.ID,
+					Name:     assignment.Name,
+					Time:     assignmentTimeLabel(assignment),
+					Targets:  assignmentTargetLabel(assignment),
+					Default:  assignment.Fallback,
+					Priority: assignment.Priority,
 				})
 			}
 		}
-		// Defaults list last: they only fill what the other schedules leave.
+		// Higher priorities list first and defaults last: defaults only fill what
+		// the other schedules leave.
 		sort.SliceStable(day.Items, func(i, j int) bool {
 			if day.Items[i].Default != day.Items[j].Default {
 				return day.Items[j].Default
+			}
+			if day.Items[i].Priority != day.Items[j].Priority {
+				return day.Items[i].Priority > day.Items[j].Priority
 			}
 			return strings.ToLower(day.Items[i].Name) < strings.ToLower(day.Items[j].Name)
 		})
@@ -792,8 +890,9 @@ func assignmentMinutes(a LightingAssignment, minute int) bool {
 }
 
 func assignmentsOverlap(a, b LightingAssignment) bool {
-	// Only one default exists (validateLighting), and it never conflicts.
-	if !a.Enabled || !b.Enabled || a.Fallback || b.Fallback {
+	// Only one default exists (validateLighting), and it never conflicts;
+	// color schedules at different priorities layer rather than conflict.
+	if !a.Enabled || !b.Enabled || a.Fallback || b.Fallback || a.WLED == nil && b.WLED == nil && a.Priority != b.Priority {
 		return false
 	}
 	shared := false
@@ -879,16 +978,15 @@ func validateLighting(bundle Bundle) error {
 			if _, ok := sequences[a.Sequence]; !ok {
 				return fmt.Errorf("assignment %s references missing sequence %s", id, a.Sequence)
 			}
-			// A looping default would keep driving lights an assignment has taken.
-			if a.Fallback && sequences[a.Sequence].Repeat {
-				return fieldErrorf("sequence", "%s is a default; choose a sequence that plays once", a.Name)
-			}
 		}
 		if stringMustJSON(entries[ConfigRef{Scripts, assignmentPrefix + id}]) != stringMustJSON(assignmentScript(a)) || stringMustJSON(entries[ConfigRef{Helpers, assignmentPrefix + id}]) != stringMustJSON(assignmentHelper(a)) {
 			return fmt.Errorf("assignment %s needs its matching player and playback helper; import both", id)
 		}
 		for otherID, other := range assignments {
 			if id < otherID && assignmentsOverlap(a, other) {
+				if a.WLED == nil && other.WLED == nil {
+					return fieldErrorf("priority", "%s and %s overlap on the same light at priority %d; choose a different priority, dates, hours, or lights", a.Name, other.Name, a.Priority)
+				}
 				return fmt.Errorf("%s and %s overlap on the same light; choose different dates, hours, or lights", a.Name, other.Name)
 			}
 		}

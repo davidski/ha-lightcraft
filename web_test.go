@@ -798,6 +798,27 @@ func TestWebScheduleLightPickerAndPlayback(t *testing.T) {
 	if saved := lightingAssignments(app.bundle)["unpadded_web"]; saved.Start != "01-15" || saved.End != "02-03" {
 		t.Fatalf("web saved dates = %q–%q, want 01-15–02-03", saved.Start, saved.End)
 	}
+	eve := url.Values{
+		"token": {app.token}, "hash": {app.bundle.Hash}, "id": {"porch_eve"}, "schedule_title": {"Porch eve"}, "sequence": {"red_loop"}, "priority": {"1"},
+		"targets": {"light.one"}, "start": {"12-20"}, "end": {"12-26"}, "on": {"sunset"}, "off": {"00:00"}, "finish": {"off"}, "enabled": {"on"},
+	}
+	postForm(t, handler, "/schedule", eve, http.StatusSeeOther)
+	if saved := lightingAssignments(app.bundle)["porch_eve"]; saved.Priority != 1 {
+		t.Fatalf("web priority = %d, want 1", saved.Priority)
+	}
+	eve.Set("hash", app.bundle.Hash)
+	eve.Set("priority", "0")
+	postForm(t, handler, "/schedule", eve, http.StatusSeeOther)
+	response = httptest.NewRecorder()
+	request = httptest.NewRequest(http.MethodGet, "/?view=schedules&edit=porch_eve", nil)
+	request.Host = "127.0.0.1:8080"
+	handler.ServeHTTP(response, request)
+	body = response.Body.String()
+	for _, want := range []string{`name="priority" type="number" min="0" max="99" step="1" value="0" aria-invalid="true" aria-describedby="error-priority">`, `<span class="field-error" id="error-priority">Porch and Porch eve overlap on the same light at priority 0`, `sequence · P1 · 12-20`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("priority overlap page missing %q: %s", want, body)
+		}
+	}
 	postForm(t, handler, "/schedule", url.Values{
 		"token": {app.token}, "hash": {app.bundle.Hash}, "id": {"porch_default"}, "schedule_title": {"Porch default"}, "sequence": {"warm_once"}, "fallback": {"on"},
 		"targets": {"light.one"}, "start": {"1-1"}, "end": {"12-31"}, "on": {"sunset"}, "off": {"00:00"}, "finish": {"off"}, "enabled": {"on"},

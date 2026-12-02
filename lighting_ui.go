@@ -53,6 +53,7 @@ const (
 	assignmentFinishField
 	assignmentEnabledField
 	assignmentDefaultField
+	assignmentPriorityField
 )
 
 const (
@@ -165,7 +166,7 @@ func (m *statusModel) openLightingAssignmentForm(a LightingAssignment) {
 		m.lighting.openForm("assignment", []string{"Program type", "Name", "WLED light", "Preset/playlist", "Program option", "First date", "Last date", "All day", "Daily start", "Daily stop", "When schedule stops", "Schedule"}, []string{assignmentTypeWLED, a.Name, a.WLED.Light, a.WLED.Select, a.WLED.Option, a.Start, a.End, map[bool]string{true: "enabled", false: "disabled"}[a.AllDay], dailyStart, dailyStop, a.Finish, map[bool]string{true: "enabled", false: "disabled"}[a.Enabled]})
 		return
 	}
-	m.lighting.openForm("assignment", []string{"Program type", "Name", "Sequence", "Lights", "First date", "Last date", "All day", "Daily start", "Daily stop", "When schedule stops", "Schedule", "Default"}, []string{assignmentTypeColor, a.Name, a.Sequence, strings.Join(a.Targets, ";"), a.Start, a.End, map[bool]string{true: "enabled", false: "disabled"}[a.AllDay], dailyStart, dailyStop, a.Finish, map[bool]string{true: "enabled", false: "disabled"}[a.Enabled], map[bool]string{true: "enabled", false: "disabled"}[a.Fallback]})
+	m.lighting.openForm("assignment", []string{"Program type", "Name", "Sequence", "Lights", "First date", "Last date", "All day", "Daily start", "Daily stop", "When schedule stops", "Schedule", "Default", "Priority"}, []string{assignmentTypeColor, a.Name, a.Sequence, strings.Join(a.Targets, ";"), a.Start, a.End, map[bool]string{true: "enabled", false: "disabled"}[a.AllDay], dailyStart, dailyStop, a.Finish, map[bool]string{true: "enabled", false: "disabled"}[a.Enabled], map[bool]string{true: "enabled", false: "disabled"}[a.Fallback], strconv.Itoa(a.Priority)})
 }
 
 func (m *statusModel) switchLightingAssignmentKind(wled bool, sequence string) {
@@ -186,7 +187,7 @@ func (m *statusModel) switchLightingAssignmentKind(wled bool, sequence string) {
 	}
 	a.Targets = nil
 	if wled {
-		a.Sequence = ""
+		a.Sequence, a.Priority = "", 0
 		a.WLED = &WLEDProgram{}
 	} else {
 		if sequence == "" {
@@ -321,7 +322,7 @@ func (m *statusModel) saveLightingForm() {
 			a.On, a.Off, a.Finish = values[wledDailyStartField], values[wledDailyStopField], values[wledFinishField]
 			a.AllDay = values[wledAllDayField] == "enabled"
 			a.Enabled = values[wledEnabledField] == "enabled"
-			a.Sequence, a.Targets, a.Fallback = "", nil, false
+			a.Sequence, a.Targets, a.Fallback, a.Priority = "", nil, false, 0
 			a.WLED = &WLEDProgram{Light: values[wledLightField], Select: values[wledSelectField], Option: values[wledOptionField]}
 			if a.AllDay {
 				a.On, a.Off = "", ""
@@ -354,6 +355,10 @@ func (m *statusModel) saveLightingForm() {
 			}
 			a.Enabled = values[assignmentEnabledField] == "enabled"
 			a.Fallback = values[assignmentDefaultField] == "enabled"
+			if a.Priority, err = strconv.Atoi(values[assignmentPriorityField]); err != nil {
+				e.error = "Priority must be a whole number 0–99 (higher wins on shared lights)."
+				return
+			}
 		}
 		if a.ID == "" {
 			a.ID = colorID(a.Name)
@@ -958,7 +963,8 @@ func (m statusModel) renderLighting() string {
 				if e.assignmentWLED() {
 					start, end = listWindow(len(e.fields), e.focus, max(1, height-11))
 				} else {
-					start, end = 0, len(e.fields)
+					// Title, hint, error, and footer take six lines.
+					start, end = listWindow(len(e.fields), e.focus, max(1, height-6))
 				}
 			}
 			for i := start; i < end; i++ {
@@ -1055,7 +1061,7 @@ func (m statusModel) renderLighting() string {
 				if e.assignmentWLED() {
 					hints = []string{"Choose Color sequence or WLED preset/playlist.", "Enter a descriptive schedule name.", "Enter chooses a WLED light.", "Enter chooses a WLED preset/playlist selector.", "Enter chooses an option from that selector.", "Use M-D or MM-DD, or YYYY-M-D or YYYY-MM-DD.", "Use the same format as First date; this date is included.", "Choose enabled or disabled. Daily fields are ignored when enabled.", "Use HH:MM or sunset.", "Use HH:MM; ignored when all day is enabled.", "Choose Turn lights off or Leave current light state.", "Choose enabled or disabled."}
 				} else {
-					hints = []string{"Choose Color sequence or WLED preset/playlist.", "Enter a descriptive schedule name.", "Enter chooses a color sequence.", "Enter chooses lights; separate typed entity IDs with ;.", "Use M-D or MM-DD, or YYYY-M-D or YYYY-MM-DD.", "Use the same format as First date; this date is included.", "Choose enabled or disabled. Daily fields are ignored when enabled.", "Use HH:MM or sunset.", "Use HH:MM; ignored when all day is enabled.", "Choose Turn lights off or Leave current light state.", "Choose enabled or disabled.", "Enabled: fills lights no other schedule uses."}
+					hints = []string{"Choose Color sequence or WLED preset/playlist.", "Enter a descriptive schedule name.", "Enter chooses a color sequence.", "Enter chooses lights; separate typed entity IDs with ;.", "Use M-D or MM-DD, or YYYY-M-D or YYYY-MM-DD.", "Use the same format as First date; this date is included.", "Choose enabled or disabled. Daily fields are ignored when enabled.", "Use HH:MM or sunset.", "Use HH:MM; ignored when all day is enabled.", "Choose Turn lights off or Leave current light state.", "Choose enabled or disabled.", "Enabled: fills lights no other schedule uses (lowest priority).", "0–99; on shared lights the higher priority plays. Equal priorities cannot overlap."}
 				}
 				lines = append(lines, hints[e.focus])
 			}

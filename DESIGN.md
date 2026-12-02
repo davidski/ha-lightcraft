@@ -55,6 +55,11 @@ compiled into generated scripts.
   against ordinary light targets, or activates a named WLED preset/playlist
   through an explicit HA light entity, select entity, and select option. WLED
   programs belong to assignments, never to color-sequence steps.
+- Schedule layering: color-sequence assignments carry an integer `priority`
+  (0–99, default 0, higher wins) so a short schedule such as Christmas can sit
+  on top of a long one such as Winter on the same lights without splitting date
+  ranges. The default schedule is the lowest tier, below every priority. WLED
+  assignments have no priority and keep exclusive resource ownership.
 - WLED ownership: the WLED app owns effects, palettes, segments, speed,
   intensity, and preset/playlist definitions. The designer references those
   definitions through HA and does not call the WLED API or synchronize frames
@@ -151,9 +156,15 @@ Pause stops the player; resume lets the controller apply the normal date and
 time rules again. WLED and color
 assignments participate in the same resource-overlap checks, including a WLED
 select entity, so two assignments cannot contend for the same managed resource.
+The one exception is layering: two enabled color assignments that share a light
+and overlap in dates and hours are rejected only when their priorities are
+equal (a `priority` field error); at different priorities the higher one plays.
+A WLED assignment still may not overlap any color assignment, whatever its
+priority, and a WLED or default assignment with a non-zero priority is
+rejected.
 
 A default schedule (`fallback: true` in the assignment variables) is a
-color-sequence assignment with the lowest priority, and a draft may hold at most
+color-sequence assignment below every priority, and a draft may hold at most
 one. It never conflicts with regular assignments. Unlike regular schedules,
 whose groups are expanded to member lights on save so overlap checks compare
 real lights (brightness-only members of a group are dropped on that expansion,
@@ -164,26 +175,50 @@ same rule via `lightColorNote`), a default keeps its targets as entered: a group
 follows its membership in HA without republishing (its members are still
 validated on save). A default may also target brightness-only lights (HA
 applies the brightness and ignores the color), so a mixed group such as the
-exterior lights can be the default. It must use a
-sequence that plays once, so it sets its
-lights and holds them rather than cycling. Because Lightcraft knows every
-assignment's lights when it generates YAML, the controller computes the
-default's lights at run time as its targets minus the lights of every regular
+exterior lights can be the default. Its sequence may loop or play once.
+
+Every color player is a `restart`-mode script that plays on the `lights` list
+the controller passes and exits when that list is empty. Because Lightcraft
+knows every assignment's lights and priority when it generates YAML, it fixes
+the tiers then: an assignment's higher tiers are the color assignments of
+greater priority that share one of its lights, and, for the default, every
+regular assignment including WLED. The controller computes each color player's
+lights at run time as its targets minus the lights of every higher-tier
 assignment whose helper is not `idle`. HA group helpers are expanded. An
 integration group that lists `group_entities` (such as Zigbee2MQTT) is addressed
 as the group, for a single groupcast, while none of its members are owned;
 otherwise only its unowned members are addressed. Paused counts as owned,
-so a paused assignment keeps its lights dark. The controller runs defaults
-after all regular stops and starts. It restarts a default player only when that
-player is off or a regular helper has just changed to `idle` (the `release`
-trigger), so the regular five-minute check never reapplies the default over
-manual changes. The controller is `queued` so a release caused by its own stops
-runs as a follow-up. At midnight it also returns paused helpers to `idle`.
+so a paused assignment keeps its lights dark. WLED players keep their fixed
+light and select.
+
+The controller processes assignments highest tier first: all stops, then all
+starts, then the default's stop or start, so each tier sees the ownership the
+tiers above it just settled. It restarts a color player only when that player
+is off or one of its higher-tier helpers has just left `idle` (the `claim`
+trigger, a higher tier starting or pausing from idle) or returned to `idle`
+(the `release` trigger). The restart recomputes the player's lights and
+replays its sequence from the first step, so a higher tier starting takes its
+lights from lower tiers and a higher tier stopping hands them back. The regular
+five-minute check never restarts a running player, so it does not reapply a
+schedule over manual changes. The controller is `queued` so the claims and
+releases caused by its own helper changes run as follow-ups; a lower tier can
+therefore drive a just-claimed light for the moment until that follow-up run.
+At midnight it also returns paused helpers to `idle`.
+
+A color player that stops with `finish: off` turns off only its current lights
+(its targets minus higher-tier ownership), and of those, skips any a lower tier
+whose helper is `running` targets (group members included), because that tier
+takes them back on the release. A pause turns off all of its current lights,
+since a paused assignment keeps owning them. Stopping highest tier first keeps
+this correct when tiers stop together: a lower tier stopping in the same run
+turns those lights off itself.
 
 ## Compatibility and ownership
 
-Existing color-sequence assignments retain their data shape and generated
-behavior. WLED assignments are additive and require a valid `light.*` entity,
+Existing color-sequence assignments retain their data shape (`priority` is
+omitted at 0). Loading a draft or importing from HA upgrades a regular color
+player that still has the older fixed-target form to the dynamic player, so
+drafts saved before priorities validate and republish without edits. WLED assignments are additive and require a valid `light.*` entity,
 `select.*` entity, and currently available select option when HA inventory is
 available. Legacy `holiday_lights` imports still convert color scenes
 transiently; they do not create WLED programs or copy scenes into the modern
@@ -240,9 +275,11 @@ and preset/playlist definitions remain owned and previewed by the WLED app.
     reject the next publish as stale.
 
 The assignment trust boundary rejects mixed content modes, malformed HA entity
-domains, and overlapping managed resources. A default schedule's start, refresh, and
-stop act only on its unowned lights; it never turns on or off a light that a
-running or paused regular assignment owns. Connected TUI/web authoring
+domains, and overlapping managed resources at equal priority. A color
+player's start, refresh, and stop act only on the lights no active higher tier
+owns; it never turns on or off a light that a running or paused higher-tier
+assignment owns, and a `finish: off` release never turns off a light a running
+lower tier takes back. Connected TUI/web authoring
 requires successful Home Assistant state and entity-registry inventory before
 saving WLED assignments; a registry failure blocks the save rather than
 broadening choices or downgrading validation. It checks the selected WLED light,

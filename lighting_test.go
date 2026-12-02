@@ -633,7 +633,7 @@ func TestScheduleFormSeparatorsAlign(t *testing.T) {
 			id   string
 			rows int
 		}{
-			{id: "exterior", rows: 12},
+			{id: "exterior", rows: 13},
 			{id: "floating_string", rows: 12},
 		} {
 			m := statusModel{bundle: bundle, width: size[0], height: size[1]}
@@ -763,7 +763,7 @@ func TestLightingEditorFlow(t *testing.T) {
 	}
 	m.editLightingAssignment("indoor_winter")
 	view := m.renderLighting()
-	if strings.Count(view, "│") != 12 || !strings.Contains(view, "Program type") || !strings.Contains(view, "Sequence") || !strings.Contains(view, "Lights") || !strings.Contains(view, "All day") || !strings.Contains(view, "│ Indoor winter") || !strings.Contains(view, "First date") || !strings.Contains(view, "[x] Turn lights off  [ ] Leave current light state") || !strings.Contains(view, "[x] enabled  [ ] disabled") {
+	if strings.Count(view, "│") != 13 || !strings.Contains(view, "Program type") || !strings.Contains(view, "Sequence") || !strings.Contains(view, "Lights") || !strings.Contains(view, "All day") || !strings.Contains(view, "│ Indoor winter") || !strings.Contains(view, "First date") || !strings.Contains(view, "[x] Turn lights off  [ ] Leave current light state") || !strings.Contains(view, "[x] enabled  [ ] disabled") {
 		t.Fatalf("schedule form is not rendered with explicit assignment controls: %s", view)
 	}
 	m.lighting.focus = assignmentDailyStartField
@@ -1100,7 +1100,7 @@ func TestTUIWLEDToSequenceAssignmentSwitch(t *testing.T) {
 	m.lighting.focus = assignmentTypeField
 	updated, _ := m.updateLighting(tea.KeyMsg{Type: tea.KeyRight})
 	m = updated.(statusModel)
-	if m.lighting.assignmentWLED() || len(m.lighting.fields) != 12 || m.lighting.fields[assignmentSequenceField].Value() != "christmas" {
+	if m.lighting.assignmentWLED() || len(m.lighting.fields) != 13 || m.lighting.fields[assignmentSequenceField].Value() != "christmas" {
 		t.Fatalf("WLED-to-sequence switch did not rebuild the form: %#v", m.lighting.labels)
 	}
 	m.lighting.fields[assignmentLightsField].SetValue("light.target")
@@ -1241,8 +1241,13 @@ func TestFallbackAssignmentRules(t *testing.T) {
 	}
 	looping := lightingAssignments(b)["exterior_default"]
 	looping.Sequence = "christmas"
-	if _, err := saveLightingAssignment(b, looping); err == nil || !strings.Contains(err.Error(), "plays once") {
-		t.Fatalf("looping default: %v", err)
+	if _, err := saveLightingAssignment(b, looping); err != nil {
+		t.Fatalf("looping default rejected; preemption restarts it with fewer lights: %v", err)
+	}
+	ranked := lightingAssignments(b)["exterior_default"]
+	ranked.Priority = 1
+	if _, err := saveLightingAssignment(b, ranked); errorField(err) != "priority" {
+		t.Fatalf("default with a priority: %v", err)
 	}
 	wled := testWLEDAssignment()
 	wled.Fallback = true
@@ -1316,5 +1321,157 @@ func TestLoadDraftBundleUpgradesOlderController(t *testing.T) {
 	}
 	if err := ValidateBundle(loaded); err != nil {
 		t.Fatalf("older draft rejected after load: %v", err)
+	}
+}
+
+func TestSchedulePriorityOverlapRules(t *testing.T) {
+	b := testFallbackBundle(t)
+	eve := testLightingAssignment()
+	eve.ID, eve.Name, eve.Targets, eve.Start, eve.End = "christmas_eve", "Christmas eve", []string{"light.accent_one", "light.accent_two"}, "12-20", "12-26"
+	if _, err := saveLightingAssignment(b, eve); errorField(err) != "priority" || !strings.Contains(err.Error(), "at priority 0") {
+		t.Fatalf("same-priority overlap: %v", err)
+	}
+	eve.Priority = 1
+	if _, err := saveLightingAssignment(b, eve); err != nil {
+		t.Fatalf("different-priority overlap rejected: %v", err)
+	}
+	eve.Priority = -1
+	if errorField(eve.Validate()) != "priority" {
+		t.Fatal("negative priority accepted")
+	}
+	wled := testWLEDAssignment()
+	wled.Priority = 1
+	if err := wled.Validate(); errorField(err) != "priority" {
+		t.Fatalf("WLED priority: %v", err)
+	}
+	// WLED keeps today's rule: no layering over a color schedule.
+	color := testLightingAssignment()
+	color.Targets, color.Priority, color.AllDay = []string{"light.floating_string"}, 1, true
+	if !assignmentsOverlap(color, testWLEDAssignment()) {
+		t.Fatal("WLED and a prioritized color schedule may share a light")
+	}
+}
+
+// Default, winter (P0) and Christmas (P1) share the exterior lights.
+func testPriorityBundle(t *testing.T) Bundle {
+	t.Helper()
+	b := testFallbackBundle(t)
+	eve := testLightingAssignment()
+	eve.ID, eve.Name, eve.Targets, eve.Start, eve.End, eve.Priority = "christmas_eve", "Christmas eve", []string{"light.accent_one", "light.accent_two"}, "12-20", "12-26", 1
+	b, err := saveLightingAssignment(b, eve)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestPriorityControllerPreemptsLowerTiers(t *testing.T) {
+	b := testPriorityBundle(t)
+	if err := validateLighting(b); err != nil {
+		t.Fatal(err)
+	}
+	const eve, winter, def = "input_select.lighting_assignment_christmas_eve", "input_select.lighting_assignment_exterior", "input_select.lighting_assignment_exterior_default"
+	block := func(actions []any, i int) string { return stringMustJSON(actions[i]) }
+	actions := lightingController(b)["actions"].([]any)
+	// Find each assignment's stop and start choose by its player.
+	var order []string
+	for i := range actions {
+		text := block(actions, i)
+		for _, id := range []string{"christmas_eve", "exterior_default", "exterior"} {
+			if strings.Contains(text, `"script.lighting_assignment_`+id+`"`) {
+				order = append(order, id)
+				break
+			}
+		}
+	}
+	if got := strings.Join(order, ","); got != "christmas_eve,exterior,christmas_eve,exterior,exterior_default" {
+		t.Fatalf("stops and starts must run highest tier first, default last: %s", got)
+	}
+	text := stringMustJSON(lightingController(b))
+	ownership := func(id string) string {
+		return `expand([\"light.accent_one\",\"light.accent_two\"]) | map(attribute='entity_id') | list if not is_state('` + id + `', 'idle')`
+	}
+	for _, want := range []string{
+		// Winter and the default subtract Christmas while it is active.
+		ownership(eve),
+		// Winter restarts when Christmas claims or releases; the default on either.
+		`trigger.entity_id in [\"` + eve + `\"]`,
+		`trigger.entity_id in [\"` + eve + `\",\"` + winter + `\"]`,
+		`"from":"idle","id":"claim"`, `"id":"release","to":"idle"`,
+		// Christmas finish=off spares lights winter or the default take back.
+		`is_state('` + winter + `', 'running')`, `is_state('` + def + `', 'running')`,
+		`{{ free if is_state('` + eve + `', 'paused') else free | reject('in', ns.taken) | list }}`,
+		`"entity_id":"{{ off }}"`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("controller missing %s:\n%s", want, text)
+		}
+	}
+	// Christmas is the top tier: nothing above it, so no ownership subtraction.
+	eveFree := ""
+	for i := range actions {
+		if strings.Contains(block(actions, i), `"priority":1`) && i+1 < len(actions) {
+			eveFree = block(actions, i+1)
+			break
+		}
+	}
+	if !strings.Contains(eveFree, "{% set owned = [] %}") {
+		t.Fatalf("top tier subtracts lights: %s", eveFree)
+	}
+	for id, a := range lightingAssignments(b) {
+		if player := assignmentScript(a); player["mode"] != "restart" || !strings.Contains(stringMustJSON(player), `"entity_id":"{{ lights }}"`) {
+			t.Fatalf("%s player is not dynamic: %s", id, stringMustJSON(player))
+		}
+	}
+	agenda := scheduleAgenda(lightingAssignments(b), time.Date(2026, time.December, 21, 0, 0, 0, 0, time.Local))[0]
+	var names []string
+	for _, item := range agenda.Items {
+		names = append(names, item.ID)
+	}
+	if got := strings.Join(names, ","); got != "christmas_eve,exterior,exterior_default" {
+		t.Fatalf("agenda order = %s", got)
+	}
+}
+
+func TestRegenerateAssignmentControlsUpgradesFixedTargetPlayer(t *testing.T) {
+	want := testFallbackBundle(t)
+	old, _ := cloneBundle(want)
+	a := lightingAssignments(old)["exterior"]
+	putLightingScript(&old, assignmentPrefix+a.ID, colorPlayer(a, false))
+	if validateLighting(old) == nil {
+		t.Fatal("fixed-target player accepted without upgrade")
+	}
+	got, err := regenerateAssignmentControls(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateLighting(got); err != nil {
+		t.Fatalf("upgraded draft rejected: %v", err)
+	}
+	if got.Hash != want.Hash {
+		t.Fatal("upgraded draft differs from editor-saved draft")
+	}
+}
+
+func TestTUIPriorityFieldRoundTrips(t *testing.T) {
+	m := statusModel{bundle: testPriorityBundle(t), width: 100, height: 30}
+	m.editLightingAssignment("christmas_eve")
+	if m.lighting.fields[assignmentPriorityField].Value() != "1" {
+		t.Fatalf("priority field = %q", m.lighting.fields[assignmentPriorityField].Value())
+	}
+	m.lighting.fields[assignmentPriorityField].SetValue("high")
+	m.saveLightingForm()
+	if !strings.Contains(m.lighting.error, "whole number") {
+		t.Fatalf("non-numeric priority: %q", m.lighting.error)
+	}
+	m.lighting.fields[assignmentPriorityField].SetValue("0")
+	m.saveLightingForm()
+	if !strings.Contains(m.lighting.error, "at priority 0") {
+		t.Fatalf("same-priority overlap saved from TUI: %q", m.lighting.error)
+	}
+	m.lighting.fields[assignmentPriorityField].SetValue("2")
+	m.saveLightingForm()
+	if m.lighting.error != "" || lightingAssignments(m.bundle)["christmas_eve"].Priority != 2 {
+		t.Fatalf("TUI save lost priority: %q", m.lighting.error)
 	}
 }

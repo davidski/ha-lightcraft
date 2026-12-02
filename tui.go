@@ -987,7 +987,11 @@ func (m statusModel) renderAgenda() string {
 	for _, day := range days {
 		entries := make([]string, 0, len(day.Items))
 		for _, item := range day.Items {
-			entry := item.Name + " (" + item.Time
+			entry := item.Name + " ("
+			if item.Priority > 0 {
+				entry += fmt.Sprintf("P%d · ", item.Priority)
+			}
+			entry += item.Time
 			if item.Targets != "" {
 				entry += " · " + item.Targets
 			}
@@ -1033,6 +1037,9 @@ func (m statusModel) renderDashboardWorkspace(width int) string {
 		for i, id := range ids {
 			a := lightingAssignments(m.bundle)[id]
 			line := fmt.Sprintf("  %s · %s → %s", a.Name, a.Start, a.End)
+			if a.Priority > 0 {
+				line += fmt.Sprintf(" · P%d", a.Priority)
+			}
 			if i == m.scheduleSelected && m.dashboardFocus == 1 {
 				line = selectedStyle.Render("❯ " + strings.TrimPrefix(line, "  "))
 			}

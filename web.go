@@ -181,6 +181,7 @@ type webAssignment struct {
 	Enabled    bool
 	AllDay     bool
 	Fallback   bool
+	Priority   string
 }
 
 type webSelect struct {
@@ -506,7 +507,7 @@ func (a *webApp) page(view, edit, selectedDate string) (webPage, error) {
 		if assignment.WLED != nil {
 			kind = "wled"
 		}
-		item := webAssignment{ID: id, Name: assignment.Name, Kind: kind, Sequence: assignment.Sequence, Targets: strings.Join(assignment.Targets, ";"), Start: assignment.Start, End: assignment.End, On: assignment.On, Off: assignment.Off, Finish: assignment.Finish, Enabled: assignment.Enabled, AllDay: assignment.AllDay, Fallback: assignment.Fallback}
+		item := webAssignment{ID: id, Name: assignment.Name, Kind: kind, Sequence: assignment.Sequence, Targets: strings.Join(assignment.Targets, ";"), Start: assignment.Start, End: assignment.End, On: assignment.On, Off: assignment.Off, Finish: assignment.Finish, Enabled: assignment.Enabled, AllDay: assignment.AllDay, Fallback: assignment.Fallback, Priority: strconv.Itoa(assignment.Priority)}
 		if assignment.WLED != nil {
 			item.WLEDLight, item.WLEDSelect, item.WLEDOption = assignment.WLED.Light, assignment.WLED.Select, assignment.WLED.Option
 		}
@@ -514,7 +515,7 @@ func (a *webApp) page(view, edit, selectedDate string) (webPage, error) {
 	}
 	page.Color = webColor{X: .3127, Y: .3290, Hex: "#FFFFFF"}
 	page.Sequence = webSequence{Repeat: true, Steps: []webStep{{Brightness: 100, Hold: 6, Transition: .5}}}
-	page.Assignment = webAssignment{Kind: "sequence", On: "sunset", Off: "00:00", Finish: "off", Enabled: true}
+	page.Assignment = webAssignment{Kind: "sequence", On: "sunset", Off: "00:00", Finish: "off", Enabled: true, Priority: "0"}
 	if edit != "" {
 		for _, item := range page.Colors {
 			if item.ID == edit {
@@ -853,6 +854,12 @@ func (a *webApp) saveSchedule(w http.ResponseWriter, r *http.Request) {
 	a.post(w, r, "schedules", "Draft updated.", "Could not update draft", true, func(bundle Bundle, form url.Values) (Bundle, error) {
 		pending := webAssignmentFromForm(form)
 		assignment := LightingAssignment{ID: pending.ID, Name: pending.Name, Sequence: pending.Sequence, Targets: form["targets"], Start: pending.Start, End: pending.End, On: pending.On, Off: pending.Off, Finish: pending.Finish, Enabled: pending.Enabled, AllDay: pending.AllDay, Fallback: pending.Fallback}
+		if pending.Priority != "" && pending.Kind != "wled" && !pending.Fallback {
+			var err error
+			if assignment.Priority, err = strconv.Atoi(pending.Priority); err != nil {
+				return Bundle{}, fieldErrorf("priority", "priority must be a whole number")
+			}
+		}
 		if pending.Kind == "wled" {
 			assignment.Sequence, assignment.Targets = "", nil
 			assignment.WLED = &WLEDProgram{Light: pending.WLEDLight, Select: pending.WLEDSelect, Option: pending.WLEDOption}
@@ -894,7 +901,7 @@ func webAssignmentFromForm(form url.Values) webAssignment {
 		Targets: strings.Join(form["targets"], ";"), Start: strings.TrimSpace(form.Get("start")), End: strings.TrimSpace(form.Get("end")),
 		WLEDLight: form.Get("wled_light"), WLEDSelect: form.Get("wled_select"), WLEDOption: form.Get("wled_option"),
 		On: strings.TrimSpace(form.Get("on")), Off: strings.TrimSpace(form.Get("off")), Finish: strings.TrimSpace(form.Get("finish")), Enabled: form.Get("enabled") == "on", AllDay: form.Get("all_day") == "on",
-		Fallback: form.Get("fallback") == "on",
+		Fallback: form.Get("fallback") == "on", Priority: strings.TrimSpace(form.Get("priority")),
 	}
 }
 

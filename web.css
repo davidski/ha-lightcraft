@@ -326,7 +326,8 @@ input[type=color] {
   flex-shrink: 0;
 }
 
-button:disabled {
+button:disabled,
+input:disabled {
   opacity: var(--disabled);
   cursor: not-allowed;
 }
