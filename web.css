@@ -1102,7 +1102,6 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 .cue-table td:first-child {
   color: var(--accent);
   font-family: var(--font-mono);
-  text-align: right;
 }
 
 .cue-table tbody tr:hover td {
@@ -1118,9 +1117,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
-.cue-table th:first-child,
-.cue-table th:nth-child(4),
-.cue-table td:nth-child(4) {
+.cue-table th:not(:nth-child(2)),
+.cue-table td:not(:nth-child(2)) {
   text-align: right;
 }
 
