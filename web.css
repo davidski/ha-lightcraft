@@ -1203,3 +1203,37 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
     grid-template-columns: 1fr;
   }
 }
+
+/* In-page delete confirmation: a disclosure at the end of the action row. */
+.confirm-delete {
+  margin-left: auto;
+  text-align: right;
+}
+
+.confirm-delete[open] {
+  flex-basis: 100%;
+}
+
+.confirm-delete>summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.confirm-delete>summary::-webkit-details-marker {
+  display: none;
+}
+
+.confirm-delete-body {
+  display: flex;
+  gap: .75rem;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: .75rem;
+}
+
+.confirm-delete-body p {
+  margin: 0;
+  flex: 1 1 16rem;
+  color: var(--muted, inherit);
+}

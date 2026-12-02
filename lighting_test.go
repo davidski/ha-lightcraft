@@ -1495,3 +1495,108 @@ func TestTUIPriorityFieldRoundTrips(t *testing.T) {
 		t.Fatalf("TUI save lost priority: %q", m.lighting.error)
 	}
 }
+
+func TestDeleteLightingAssignmentRemovesPlayerHelperAndControllerBranch(t *testing.T) {
+	bundle := testLightingBundle(t) // exterior + living_room
+	next, err := deleteLightingAssignment(bundle, "exterior")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := bundleEntries(next)
+	for _, ref := range []ConfigRef{{Scripts, assignmentPrefix + "exterior"}, {Helpers, assignmentPrefix + "exterior"}} {
+		if _, ok := entries[ref]; ok {
+			t.Fatalf("%v survived delete", ref)
+		}
+	}
+	controller := stringMustJSON(entries[ConfigRef{Automations, lightingControllerID}])
+	if strings.Contains(controller, "exterior") || !strings.Contains(controller, "living_room") {
+		t.Fatalf("controller still references exterior or lost living_room: %s", controller)
+	}
+	if err := validateLighting(next); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateBundle(next); err != nil {
+		t.Fatal(err)
+	}
+	if len(lightingAssignments(bundle)) != 2 {
+		t.Fatal("delete mutated the input bundle")
+	}
+	removed := removedRefs(bundle, next)
+	if len(removed) != 2 || removed[0] != (ConfigRef{Helpers, assignmentPrefix + "exterior"}) || removed[1] != (ConfigRef{Scripts, assignmentPrefix + "exterior"}) {
+		t.Fatalf("publish removals = %v", removed)
+	}
+
+	last, err := deleteLightingAssignment(next, "living_room")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := bundleEntries(last)[ConfigRef{Automations, lightingControllerID}]; ok {
+		t.Fatal("controller survived the last schedule")
+	}
+	if err := ValidateBundle(last); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := deleteLightingAssignment(last, "living_room"); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("deleting a missing schedule: %v", err)
+	}
+}
+
+func TestPublishRemovesDeletedSchedulePlayerHelperAndControllerBranch(t *testing.T) {
+	dir := t.TempDir()
+	bundle := testLightingBundle(t)
+	if err := SaveBundle(dir, materializeNativeBundle(bundle)); err != nil {
+		t.Fatal(err)
+	}
+	store := NativeYAMLStore{Transport: LocalFileTransport{Root: dir}, ConfigDir: "."}
+	imported, err := store.Import(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := deleteLightingAssignment(imported, "exterior")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Publish(context.Background(), draft, imported, bundleRefs(imported), removedRefs(imported, draft), ""); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := store.Import(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateBundle(fresh); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := lightingAssignments(fresh)["exterior"]; ok || len(lightingAssignments(fresh)) != 1 {
+		t.Fatalf("published schedules = %v", lightingAssignments(fresh))
+	}
+	if _, ok := bundleEntries(fresh)[ConfigRef{Helpers, assignmentPrefix + "exterior"}]; ok {
+		t.Fatal("helper survived publish")
+	}
+	if strings.Contains(stringMustJSON(fresh.Files), "exterior") {
+		t.Fatal("published HA config still references the deleted schedule")
+	}
+}
+
+func TestScheduleDeletionRequiresConfirmationInTUI(t *testing.T) {
+	bundle := testLightingBundle(t)
+	m := statusModel{bundle: bundle, dashboardWorkspace: 4, dashboardFocus: 1}
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}})
+	m = updated.(statusModel)
+	if m.prompt != "delete-schedule" || m.pending != "exterior" || m.confirmFocus != 1 {
+		t.Fatalf("schedule delete did not ask for confirmation: prompt=%q pending=%q focus=%d", m.prompt, m.pending, m.confirmFocus)
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = updated.(statusModel)
+	if m.prompt != "" || len(lightingAssignments(m.bundle)) != 2 {
+		t.Fatal("cancelling schedule deletion changed the draft")
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}})
+	m = updated.(statusModel)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'h'}})
+	m = updated.(statusModel)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(statusModel)
+	if _, ok := lightingAssignments(m.bundle)["exterior"]; ok || !m.dirty || len(lightingAssignments(m.bundle)) != 1 {
+		t.Fatalf("confirmed delete left schedules %v (dirty=%t, message=%q)", lightingAssignments(m.bundle), m.dirty, m.message)
+	}
+}

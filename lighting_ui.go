@@ -610,8 +610,11 @@ func (m statusModel) updateLighting(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case "x", "backspace":
-		if e.pane == 0 && id != "" {
+		if id != "" {
 			m.prompt, m.pending, m.input, m.confirmFocus = "delete-sequence", id, "", 1
+			if e.pane == 1 {
+				m.prompt = "delete-schedule"
+			}
 		}
 	case "p", "r":
 		if e.pane == 1 && id != "" {
@@ -825,8 +828,8 @@ func (m statusModel) renderLighting() string {
 		title = "Schedules"
 	}
 	footer := "Tab/h/l sequences/schedules • ↑/↓ select • Enter edit • n new • s save • ESC back"
-	if e.form == "" && !e.steps && e.pane == 0 {
-		footer += " • x delete sequence"
+	if e.form == "" && !e.steps {
+		footer += " • x delete " + map[int]string{0: "sequence", 1: "schedule"}[e.pane]
 	}
 	if e.form == "" && e.pane == 0 && e.selected < len(lightingIDs(m.bundle, 0)) {
 		footer += "\np preview sequence"

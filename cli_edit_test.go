@@ -60,6 +60,9 @@ func TestCLIEditColorsAndSequences(t *testing.T) {
 
 	fails("used by sequence", false, "color", "delete", "blue")
 	fails("used by schedule", false, "sequence", "delete", "christmas")
+	ok("schedule", "delete", "exterior")
+	fails("not found", false, "schedule", "delete", "exterior")
+	fails("needs an <id>", true, "schedule", "delete")
 	ok("sequence", "delete", "party")
 	ok("color", "delete", "blue")
 	fails("not found", false, "color", "delete", "blue")

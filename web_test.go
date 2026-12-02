@@ -720,7 +720,7 @@ func TestWebScheduleLightPickerAndPlayback(t *testing.T) {
 	if scheduleStart >= 0 {
 		scheduleEnd = strings.Index(body[scheduleStart:], `</form>`)
 	}
-	if scheduleStart < 0 || scheduleEnd < 0 || !strings.Contains(body[scheduleStart:scheduleStart+scheduleEnd], `<div class="form-actions"><button>Update draft</button></div>`) {
+	if scheduleStart < 0 || scheduleEnd < 0 || !strings.Contains(body[scheduleStart:scheduleStart+scheduleEnd], `<div class="form-actions"><button>Update draft</button><details class="confirm-delete"><summary class="button danger">Delete schedule</summary>`) || !strings.Contains(body[scheduleStart:scheduleStart+scheduleEnd], `formaction="/schedule/delete" formnovalidate>Confirm delete</button>`) || strings.Contains(body, "confirm('Delete this schedule") {
 		t.Fatalf("schedule update action is not inside the editor form: %s", body)
 	}
 	response = httptest.NewRecorder()
@@ -1241,5 +1241,36 @@ func TestWebSequencePageShowsStripAndStepTable(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Fatalf("sequence page missing %q", want)
 		}
+	}
+}
+
+func TestWebDeletesScheduleFromDraft(t *testing.T) {
+	dir := t.TempDir()
+	if err := SaveBundle(dir, testLightingBundle(t)); err != nil {
+		t.Fatal(err)
+	}
+	app, err := newWebApp(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := app.handler()
+	postForm(t, handler, "/schedule/delete", url.Values{"token": {app.token}, "hash": {app.bundle.Hash}, "id": {"exterior"}}, http.StatusSeeOther)
+	if _, ok := lightingAssignments(app.bundle)["exterior"]; ok || len(lightingAssignments(app.bundle)) != 1 {
+		t.Fatalf("schedules after delete = %v", lightingAssignments(app.bundle))
+	}
+	saved, err := LoadBundle(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := lightingAssignments(saved)["exterior"]; ok || strings.Contains(stringMustJSON(saved.Files), "exterior") {
+		t.Fatal("deleted schedule was not persisted")
+	}
+	postForm(t, handler, "/schedule/delete", url.Values{"token": {app.token}, "hash": {app.bundle.Hash}, "id": {"exterior"}}, http.StatusSeeOther)
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/?view=schedules", nil)
+	request.Host = "127.0.0.1:8080"
+	handler.ServeHTTP(response, request)
+	if !strings.Contains(response.Body.String(), `schedule &#34;exterior&#34; not found`) {
+		t.Fatalf("missing-schedule error not shown: %s", response.Body.String())
 	}
 }

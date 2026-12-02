@@ -398,6 +398,7 @@ func (a *webApp) handler() http.Handler {
 	mux.HandleFunc("POST /schedule", a.saveSchedule)
 	mux.HandleFunc("POST /color", a.saveColor)
 	mux.HandleFunc("POST /delete", a.deleteDraftItem)
+	mux.HandleFunc("POST /schedule/delete", a.deleteSchedule)
 	mux.HandleFunc("POST /import", a.importDraft)
 	mux.HandleFunc("POST /publish", a.publishDraft)
 	mux.HandleFunc("POST /inventory", a.refreshInventoryPost)
@@ -965,6 +966,12 @@ func (a *webApp) deleteDraftItem(w http.ResponseWriter, r *http.Request) {
 		default:
 			return Bundle{}, fmt.Errorf("unsupported draft item")
 		}
+	})
+}
+
+func (a *webApp) deleteSchedule(w http.ResponseWriter, r *http.Request) {
+	a.post(w, r, "schedules", "Schedule deleted from the draft.", "Could not delete schedule", true, func(bundle Bundle, form url.Values) (Bundle, error) {
+		return deleteLightingAssignment(bundle, form.Get("id"))
 	})
 }
 
