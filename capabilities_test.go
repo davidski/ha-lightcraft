@@ -14,16 +14,27 @@ func TestLightIsGroupUsesHAAndZigbee2MQTTAttributes(t *testing.T) {
 	}
 }
 
-func TestColorLightIDsFilterGroupsWithNonColorMembers(t *testing.T) {
+func TestColorLightIDsKeepGroupsWithAColorMember(t *testing.T) {
 	states := map[string]LightState{
 		"light.good":   {Attribute: map[string]any{"supported_color_modes": []any{"xy"}}},
 		"light.bad":    {Attribute: map[string]any{"supported_color_modes": []any{"onoff"}}},
 		"light.group":  {Attribute: map[string]any{"supported_color_modes": []any{"rgb"}, "entity_id": []any{"light.good", "light.bad"}}},
 		"light.nested": {Attribute: map[string]any{"group_entities": []any{"light.good"}}},
+		"light.mono":   {Attribute: map[string]any{"entity_id": []any{"light.bad"}}},
 	}
 	ids := colorLightIDs(states, nil)
-	if stringMustJSON(ids) != stringMustJSON([]string{"light.good", "light.nested"}) {
+	if stringMustJSON(ids) != stringMustJSON([]string{"light.good", "light.group", "light.nested"}) {
 		t.Fatalf("color light IDs = %v", ids)
+	}
+	for id, want := range map[string]string{
+		"light.good":  "",
+		"light.group": "Color on 1 of 2 · brightness only: light.bad",
+		"light.mono":  "No color · defaults only",
+		"light.bad":   "No color · defaults only",
+	} {
+		if note, _ := lightColorNote(id, states); note != want {
+			t.Errorf("%s note = %q, want %q", id, note, want)
+		}
 	}
 }
 

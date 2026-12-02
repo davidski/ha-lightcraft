@@ -232,9 +232,17 @@ func TestLightingGroupTargets(t *testing.T) {
 		t.Fatalf("group resolution: %v %v", targets, err)
 	}
 	states["light.two"] = LightState{Attribute: map[string]any{"supported_color_modes": []any{"onoff"}}}
-	if _, err := resolveLightingTargets([]string{"light.group"}, states, false); err == nil {
-		t.Fatal("non-color target accepted")
+	if targets, err := resolveLightingTargets([]string{"light.group"}, states, false); err != nil || strings.Join(targets, ",") != "light.one" {
+		t.Fatalf("group did not skip its brightness-only member: %v %v", targets, err)
 	}
+	if _, err := resolveLightingTargets([]string{"light.two"}, states, false); err == nil {
+		t.Fatal("directly chosen non-color light accepted")
+	}
+	states["light.one"] = LightState{Attribute: map[string]any{"supported_color_modes": []any{"brightness"}}}
+	if _, err := resolveLightingTargets([]string{"light.group"}, states, false); err == nil {
+		t.Fatal("group with no color lights accepted")
+	}
+	states["light.one"] = LightState{Attribute: map[string]any{"supported_color_modes": []any{"xy"}}}
 	if targets, err := resolveLightingTargets([]string{"light.group"}, states, true); err != nil || strings.Join(targets, ",") != "light.group" {
 		t.Fatalf("default did not keep its group with a brightness-only member: %v %v", targets, err)
 	}

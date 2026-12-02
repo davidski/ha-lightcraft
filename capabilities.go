@@ -35,31 +35,46 @@ func lightGroupMembers(state LightState) []string {
 	return nil
 }
 
-func lightTargetSupportsColor(id string, states map[string]LightState) bool {
-	visiting := map[string]bool{}
-	var supportsTarget func(string) bool
-	supportsTarget = func(id string) bool {
-		if visiting[id] {
-			return false
-		}
+// leafAcceptsColor is the save rule for one light: unknown modes are accepted.
+func leafAcceptsColor(state LightState) bool {
+	modes := stringList(state.Attribute["supported_color_modes"])
+	return len(modes) == 0 || supports(modes, "rgb", "rgbw", "rgbww", "xy", "hs")
+}
+
+// lightColorNote summarizes how a regular schedule treats a target, matching
+// resolveLightingTargets: "" when every light takes color, a partial note when a
+// group's brightness-only members would be skipped, and noColor when nothing does.
+func lightColorNote(id string, states map[string]LightState) (note string, noColor bool) {
+	color, total, mono := 0, 0, []string{}
+	seen := map[string]bool{}
+	var walk func(string)
+	walk = func(id string) {
 		state, ok := states[id]
-		if !ok {
-			return false
+		if seen[id] || !ok {
+			return
 		}
-		members := lightGroupMembers(state)
-		if len(members) == 0 {
-			return lightSupportsColor(state)
-		}
-		visiting[id] = true
-		defer delete(visiting, id)
-		for _, member := range members {
-			if !supportsTarget(member) {
-				return false
+		seen[id] = true
+		if members := lightGroupMembers(state); len(members) > 0 {
+			for _, member := range members {
+				walk(member)
 			}
+			return
 		}
-		return true
+		total++
+		if leafAcceptsColor(state) {
+			color++
+		} else {
+			mono = append(mono, lightName(state, id))
+		}
 	}
-	return supportsTarget(id)
+	walk(id)
+	switch {
+	case color == 0:
+		return "No color · defaults only", true
+	case color < total:
+		return fmt.Sprintf("Color on %d of %d · brightness only: %s", color, total, strings.Join(mono, ", ")), false
+	}
+	return "", false
 }
 
 func lightTypeLabel(state LightState) string {
@@ -73,7 +88,7 @@ func colorLightIDs(states map[string]LightState, locations map[string]LightLocat
 	ids := inventoryIDs(states, locations)
 	result := make([]string, 0, len(ids))
 	for _, id := range ids {
-		if lightTargetSupportsColor(id, states) {
+		if _, noColor := lightColorNote(id, states); !noColor {
 			result = append(result, id)
 		}
 	}

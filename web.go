@@ -205,6 +205,7 @@ type webLight struct {
 	Effects    string `json:"effects"`
 	Group      bool   `json:"group"`
 	NoColor    bool   `json:"no_color"`
+	ColorNote  string `json:"color_note"`
 	Selected   bool   `json:"selected"`
 }
 
@@ -564,7 +565,7 @@ func (a *webApp) page(view, edit, selectedDate string) (webPage, error) {
 		if targetLights[id] {
 			scheduleLight := light
 			scheduleLight.Selected = webContains(page.Assignment.Targets, id)
-			scheduleLight.NoColor = !lightTargetSupportsColor(id, a.inventoryStates)
+			scheduleLight.ColorNote, scheduleLight.NoColor = lightColorNote(id, a.inventoryStates)
 			page.ScheduleLights = append(page.ScheduleLights, scheduleLight)
 		}
 		if containsString(wledLightIDs(a.inventoryStates, a.inventoryMetadata), id) {

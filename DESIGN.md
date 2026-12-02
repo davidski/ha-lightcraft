@@ -146,7 +146,11 @@ A default schedule (`fallback: true` in the assignment variables) is a
 color-sequence assignment with the lowest priority, and a draft may hold at most
 one. It never conflicts with regular assignments. Unlike regular schedules,
 whose groups are expanded to member lights on save so overlap checks compare
-real lights, a default keeps its targets as entered: a group stays a group and
+real lights (brightness-only members of a group are dropped on that expansion,
+so a mixed group can still be a regular target and the default keeps driving
+the dropped lights; a brightness-only light chosen directly is rejected, as is
+a group with no color lights; both target pickers label each choice from the
+same rule via `lightColorNote`), a default keeps its targets as entered: a group stays a group and
 follows its membership in HA without republishing (its members are still
 validated on save). A default may also target brightness-only lights (HA
 applies the brightness and ignores the color), so a mixed group such as the

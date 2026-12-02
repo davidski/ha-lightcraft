@@ -626,14 +626,17 @@ func assignmentHelper(a LightingAssignment) map[string]any {
 
 // resolveLightingTargets expands groups to member lights, which regular
 // schedules store so overlap checks compare real lights; they also need color
-// lights. A default schedule (fallback) admits brightness-only lights, where HA
-// applies brightness and ignores the color, and keeps targets as entered so a
-// group follows its membership in HA; its members are still checked here.
+// lights, so a group's brightness-only members are skipped (a default can keep
+// driving them) while a directly chosen one is rejected. A default schedule
+// (fallback) admits brightness-only lights, where HA applies brightness and
+// ignores the color, and keeps targets as entered so a group follows its
+// membership in HA; its members are still checked here. lightColorNote shows
+// the same outcome in the target pickers.
 func resolveLightingTargets(targets []string, states map[string]LightState, fallback bool) ([]string, error) {
 	var result []string
 	seen, visiting := map[string]bool{}, map[string]bool{}
-	var add func(string) error
-	add = func(id string) error {
+	var add func(string, bool) error
+	add = func(id string, inGroup bool) error {
 		if visiting[id] {
 			return fmt.Errorf("light group %s contains a cycle", id)
 		}
@@ -647,27 +650,31 @@ func resolveLightingTargets(targets []string, states map[string]LightState, fall
 		visiting[id] = true
 		if members := lightGroupMembers(state); len(members) > 0 {
 			for _, member := range members {
-				if err := add(member); err != nil {
+				if err := add(member, true); err != nil {
 					return err
 				}
 			}
 		} else {
-			modes := stringList(state.Attribute["supported_color_modes"])
-			if !fallback && len(modes) > 0 && !supports(modes, "rgb", "rgbw", "rgbww", "xy", "hs") {
+			switch {
+			case fallback || leafAcceptsColor(state):
+				result = append(result, id)
+			case !inGroup:
 				return fmt.Errorf("%s does not support color", id)
 			}
-			result = append(result, id)
 		}
 		visiting[id], seen[id] = false, true
 		return nil
 	}
 	for _, id := range targets {
-		if err := add(id); err != nil {
+		if err := add(id, false); err != nil {
 			return nil, err
 		}
 	}
 	if fallback {
 		return targets, nil
+	}
+	if len(result) == 0 {
+		return nil, fmt.Errorf("no color lights in %s", strings.Join(targets, ", "))
 	}
 	return result, nil
 }
