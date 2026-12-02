@@ -456,3 +456,24 @@ func TestRefreshPublishBaselineRewritesSnapshot(t *testing.T) {
 		t.Fatalf("baseline on disk was not refreshed: %s", stringMustJSON(reloaded.Files[Scripts].Data))
 	}
 }
+
+func TestSSHFileTransportWritesLargeFilesOverStdin(t *testing.T) {
+	dir := t.TempDir()
+	ssh := filepath.Join(dir, "ssh")
+	// Run the remote command locally; the last argument is the command.
+	if err := os.WriteFile(ssh, []byte("#!/bin/sh\nfor a; do last=$a; done\nexec sh -c \"$last\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	target := filepath.Join(dir, "package.yaml")
+	// Past the argv caps (Linux: 128 KiB per argument; macOS: ~1 MiB in total)
+	// that the old base64-in-argv payload hit.
+	data := []byte(strings.Repeat("lighting: x\n", 1_500_000/12))
+	if err := (SSHFileTransport{Host: "host"}).WriteFileAtomic(context.Background(), target, data); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(target)
+	if err != nil || string(got) != string(data) {
+		t.Fatalf("written %d bytes, want %d: %v", len(got), len(data), err)
+	}
+}

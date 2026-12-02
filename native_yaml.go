@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -70,9 +69,16 @@ func (t SSHFileTransport) target() string {
 	return t.User + "@" + t.Host
 }
 func (t SSHFileTransport) run(ctx context.Context, remote string) ([]byte, error) {
+	return t.runInput(ctx, remote, nil)
+}
+
+// runInput sends stdin to the remote command; file contents go here because a
+// single argv entry is capped (128 KiB on Linux).
+func (t SSHFileTransport) runInput(ctx context.Context, remote string, stdin io.Reader) ([]byte, error) {
 	args := append([]string(nil), t.Args...)
 	args = append(args, t.target(), remote)
 	command := exec.CommandContext(ctx, "ssh", args...)
+	command.Stdin = stdin
 	var stderr bytes.Buffer
 	command.Stderr = io.MultiWriter(&stderr, os.Stderr)
 	_, _ = fmt.Fprintf(os.Stdout, "ha-lightcraft: ssh %s\n", t.target())
@@ -121,10 +127,9 @@ func (t SSHFileTransport) ReadFile(ctx context.Context, path string) ([]byte, er
 	return data, err
 }
 func (t SSHFileTransport) WriteFileAtomic(ctx context.Context, path string, data []byte) error {
-	encoded := base64.StdEncoding.EncodeToString(data)
 	template := path + ".holiday-designer.XXXXXX"
-	remote := "set -eu; tmp=$(mktemp " + shellQuote(template) + "); trap 'rm -f -- \"$tmp\"' EXIT; printf %s " + shellQuote(encoded) + " | base64 -d > \"$tmp\"; chmod 600 \"$tmp\"; mv -f \"$tmp\" " + shellQuote(path)
-	_, err := t.run(ctx, remote)
+	remote := "set -eu; tmp=$(mktemp " + shellQuote(template) + "); trap 'rm -f -- \"$tmp\"' EXIT; cat > \"$tmp\"; chmod 600 \"$tmp\"; mv -f \"$tmp\" " + shellQuote(path)
+	_, err := t.runInput(ctx, remote, bytes.NewReader(data))
 	return err
 }
 func (t SSHFileTransport) DeleteFile(ctx context.Context, path string) error {
