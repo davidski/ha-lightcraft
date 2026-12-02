@@ -56,6 +56,23 @@ func colorIDs(bundle Bundle) []string {
 	return sortedStrings(ids)
 }
 
+// sequencesUsingColor lists the sequences with a step on color. Steps copy a
+// color's name and XY, so a step matches on name (case-insensitive).
+func sequencesUsingColor(bundle Bundle, color ColorDefinition) []ColorSequence {
+	var used []ColorSequence
+	sequences := colorSequences(bundle)
+	for _, id := range lightingIDs(bundle, 0) {
+		s := sequences[id]
+		for _, step := range s.Steps {
+			if strings.EqualFold(strings.TrimSpace(step.Name), strings.TrimSpace(color.Name)) {
+				used = append(used, s)
+				break
+			}
+		}
+	}
+	return used
+}
+
 func sortedStrings(values []string) []string {
 	slices.SortFunc(values, func(a, b string) int {
 		return strings.Compare(strings.ToLower(a), strings.ToLower(b))

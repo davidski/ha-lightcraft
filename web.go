@@ -223,6 +223,7 @@ type webPage struct {
 	Sequences               []webSequence
 	Assignments             []webAssignment
 	Color                   webColor
+	ColorUsage              []ColorSequence
 	Sequence                webSequence
 	Assignment              webAssignment
 	YAMLFile                string
@@ -541,6 +542,9 @@ func (a *webApp) page(view, edit, selectedDate string) (webPage, error) {
 	}
 	if a.pendingColor != nil && view == "colors" {
 		page.Color = *a.pendingColor
+	}
+	if color, ok := colorDefinitions(a.bundle)[page.Color.ID]; ok && view == "colors" {
+		page.ColorUsage = sequencesUsingColor(a.bundle, color)
 	}
 	if a.pendingSequence != nil && view == "sequences" {
 		pending := *a.pendingSequence

@@ -1274,3 +1274,44 @@ func TestWebDeletesScheduleFromDraft(t *testing.T) {
 		t.Fatalf("missing-schedule error not shown: %s", response.Body.String())
 	}
 }
+
+func TestWebColorEditorListsUsingSequences(t *testing.T) {
+	dir := t.TempDir()
+	bundle := Bundle{Files: map[ConfigKind]Config{
+		Colors: {Kind: Colors, Data: map[string]any{
+			"red":  map[string]any{"name": "Red", "x": .64, "y": .33},
+			"blue": map[string]any{"name": "Blue", "x": .15, "y": .06},
+		}},
+	}}
+	if err := SaveBundle(dir, bundle); err != nil {
+		t.Fatal(err)
+	}
+	app, err := newWebApp(dir, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.bundle, err = saveColorSequence(app.bundle, ColorSequence{ID: "red_loop", Name: "Red loop", Steps: []ColorStep{{Name: "red", XY: []float64{.64, .33}, Brightness: 100, Hold: 1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(edit string) string {
+		t.Helper()
+		response := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodGet, "/?view=colors&edit="+edit, nil)
+		request.Host = "127.0.0.1:8080"
+		app.handler().ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("status = %d", response.Code)
+		}
+		return response.Body.String()
+	}
+	if body := get("red"); !strings.Contains(body, `<a href="/?view=sequences&edit=red_loop">Red loop</a>`) || strings.Contains(body, "Not used by any sequence") {
+		t.Fatalf("red color does not link its sequence: %s", body)
+	}
+	if body := get("blue"); !strings.Contains(body, "Not used by any sequence") || strings.Contains(body, "red_loop</a>") {
+		t.Fatalf("blue color should be unused: %s", body)
+	}
+	if body := get(""); strings.Contains(body, `class="color-usage"`) {
+		t.Fatal("new color shows usage")
+	}
+}

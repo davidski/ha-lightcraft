@@ -24,3 +24,29 @@ func TestColorCatalogIsDraftOnly(t *testing.T) {
 		t.Fatal("color catalog leaked into native bundle")
 	}
 }
+
+func TestSequencesUsingColor(t *testing.T) {
+	bundle := Bundle{Files: map[ConfigKind]Config{Colors: {Kind: Colors, Data: map[string]any{
+		"red":  map[string]any{"name": "Red", "x": .64, "y": .33},
+		"blue": map[string]any{"name": "Blue", "x": .15, "y": .06},
+	}}}}
+	step := func(name string) []ColorStep {
+		return []ColorStep{{Name: name, XY: []float64{.64, .33}, Brightness: 100, Hold: 1}}
+	}
+	var err error
+	for _, s := range []ColorSequence{{ID: "b_loop", Name: "B", Steps: step(" RED ")}, {ID: "a_loop", Name: "A", Steps: append(step("Red"), step("red")...)}} {
+		if bundle, err = saveColorSequence(bundle, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var ids []string
+	for _, s := range sequencesUsingColor(bundle, ColorDefinition{Name: "Red"}) {
+		ids = append(ids, s.ID)
+	}
+	if len(ids) != 2 || ids[0] != "a_loop" || ids[1] != "b_loop" {
+		t.Fatalf("red used by %v, want [a_loop b_loop] once each, sorted", ids)
+	}
+	if used := sequencesUsingColor(bundle, ColorDefinition{Name: "Blue"}); len(used) != 0 {
+		t.Fatalf("blue used by %v", used)
+	}
+}
