@@ -104,7 +104,7 @@ main {
   border-radius: var(--radius);
   margin-bottom: 1.125rem;
   display: flex;
-  align-items: start;
+  align-items: center;
   gap: .75rem;
 }
 
@@ -112,9 +112,12 @@ main {
   flex: 1;
 }
 
+/* Keep the 2.75rem tap target, but let it overlap the notice padding so the
+   box stays sized to its text. */
 .notice-close {
-  margin: 0;
-  padding: 0 .375rem;
+  min-width: 2.75rem;
+  margin: -.625rem -.5rem -.625rem 0;
+  padding: 0;
   background: transparent;
   color: inherit;
   font-size: 1.25rem;
