@@ -349,6 +349,6 @@ simplify a screen; those decisions live in the root [`DESIGN.md`](../DESIGN.md).
 | Delete | Explicit object and confirmation; schedules are disabled rather than deleted. |
 | Publish | Change summary, readiness reason, visible diff, typed `PUBLISH`. Success is reported only after verification. |
 | Import | Explains that baseline and draft are replaced and local colors kept; typed `IMPORT` when replacing a proposed package. |
-| Live playback | Separate from the draft form; typed `PAUSE` or `RESUME`. "Enabled" is draft configuration, not playback. |
+| Live playback | Separate from the draft form; Play and Stop icon buttons gated by one required "This will change live lights" checkbox, enforced server-side. "Enabled" is draft configuration, not playback. |
 
 WLED owns its effects; Lightcraft only selects an existing preset or playlist.

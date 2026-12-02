@@ -448,16 +448,26 @@ input:disabled {
 
 .live-actions {
   display: flex;
-  gap: .625rem;
+  gap: .625rem 1rem;
   flex-wrap: wrap;
+  align-items: center;
 }
 
-.live-actions form {
-  flex: 1;
+.live-actions .check {
+  margin: 0;
 }
 
-.live-actions button {
-  width: 100%;
+.live-buttons {
+  display: flex;
+  gap: .5rem;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0;
+  padding: .5rem .75rem;
 }
 
 .agenda-nav {
