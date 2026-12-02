@@ -691,6 +691,9 @@ func saveLightingAssignment(bundle Bundle, a LightingAssignment) (Bundle, error)
 	return withHash(result)
 }
 
+// deleteLightingAssignment removes a schedule's player script, playback helper
+// and controller branch. The controller goes too when no schedule is left.
+// Publishing approves the resulting removals (see removedRefs).
 func deleteLightingAssignment(bundle Bundle, id string) (Bundle, error) {
 	if _, ok := lightingAssignments(bundle)[id]; !ok {
 		return Bundle{}, fmt.Errorf("schedule %q not found", id)
@@ -699,27 +702,23 @@ func deleteLightingAssignment(bundle Bundle, id string) (Bundle, error) {
 	if err != nil {
 		return Bundle{}, err
 	}
-	for kind, data := range map[ConfigKind]any{Scripts: result.Files[Scripts].Data, Helpers: result.Files[Helpers].Data} {
-		values, _ := data.(map[string]any)
-		delete(values, assignmentPrefix+id)
-		result.Files[kind] = Config{Kind: kind, Data: values}
+	for _, ref := range []ConfigRef{{Scripts, assignmentPrefix + id}, {Helpers, assignmentPrefix + id}} {
+		if err := replaceEntry(&result, ref, nil); err != nil {
+			return Bundle{}, err
+		}
 	}
 	if len(lightingAssignments(result)) == 0 {
-		// No schedule is left to control, and validateLighting no longer requires the controller.
-		config := result.Files[Automations]
-		values, _ := config.Data.([]any)
-		kept := values[:0:0]
-		for _, value := range values {
-			if entry, ok := value.(map[string]any); !ok || entry["id"] != lightingControllerID {
-				kept = append(kept, value)
-			}
-		}
-		config.Data = kept
-		result.Files[Automations] = config
-		return withHash(result)
+		err = replaceEntry(&result, ConfigRef{Automations, lightingControllerID}, nil)
+	} else {
+		result, err = UpsertAutomation(result, lightingController(result))
 	}
-	result, err = UpsertAutomation(result, lightingController(result))
 	if err != nil {
+		return Bundle{}, err
+	}
+	if err := validateLighting(result); err != nil {
+		return Bundle{}, err
+	}
+	if err := ValidateBundle(result); err != nil {
 		return Bundle{}, err
 	}
 	return withHash(result)

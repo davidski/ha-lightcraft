@@ -776,7 +776,9 @@ func (m statusModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "x":
 			if m.dashboardWorkspace == 4 {
-				m.message = "Open a schedule and set it to disabled to retire it safely."
+				if ids := lightingIDs(m.bundle, 1); m.scheduleSelected < len(ids) {
+					m.prompt, m.pending, m.input, m.confirmFocus = "delete-schedule", ids[m.scheduleSelected], "", 1
+				}
 				break
 			}
 			if m.dashboardWorkspace == 2 {
@@ -959,7 +961,7 @@ func (m statusModel) renderDashboard() string {
 		}
 	}
 	actions := "n new • a agenda • "
-	if m.dashboardWorkspace == 1 || m.dashboardWorkspace == 2 {
+	if m.dashboardWorkspace != 3 {
 		actions += "x delete • "
 	}
 	actions += "i inventory • s save • d diff • u publish • ? help • q quit"
@@ -1564,7 +1566,7 @@ func (m statusModel) updatePrompt(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.operationLoading {
 		return m, nil
 	}
-	deletePrompt := m.prompt == "delete-color" || m.prompt == "delete-sequence"
+	deletePrompt := m.prompt == "delete-color" || m.prompt == "delete-sequence" || m.prompt == "delete-schedule"
 	if m.prompt == "quit-confirm" {
 		switch key.String() {
 		case "esc":
@@ -1645,9 +1647,28 @@ func (m statusModel) updatePrompt(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.prompt, m.pending, m.input, m.confirmFocus = "", "", "", 0
 			return m, nil
 		}
+		if m.prompt == "delete-schedule" {
+			next, err := deleteLightingAssignment(m.bundle, m.pending)
+			if err != nil {
+				m.message = "Schedule delete failed: " + err.Error()
+			} else {
+				m.bundle, m.dirty, m.message = next, true, "Deleted schedule "+m.pending+"."
+				ids := lightingIDs(next, 1)
+				if m.planner && m.lighting.selected >= len(ids) && m.lighting.selected > 0 {
+					m.lighting.selected--
+				}
+				if m.scheduleSelected >= len(ids) && m.scheduleSelected > 0 {
+					m.scheduleSelected--
+				}
+			}
+			m.prompt, m.pending, m.input, m.confirmFocus = "", "", "", 0
+			return m, nil
+		}
 		if m.prompt == "publish" && m.input == "PUBLISH" {
 			m.operationLoading = true
-			return m, runPublishCmd(m.store, m.bundle, *m.baseline, m.refs, m.deletes, m.backup, m.baselineDir)
+			// Deleted colors, sequences and schedules are removed from HA too.
+			deletes := unionRefs(m.deletes, removedRefs(*m.baseline, m.bundle))
+			return m, runPublishCmd(m.store, m.bundle, *m.baseline, m.refs, deletes, m.backup, m.baselineDir)
 		}
 	default:
 		m.input += keyText(key)
@@ -1847,11 +1868,8 @@ func RenderPrompt(m statusModel) string {
 	if m.prompt == "color" {
 		return message + RenderColorForm(m)
 	}
-	if m.prompt == "delete-color" || m.prompt == "delete-sequence" {
-		kind := "color"
-		if m.prompt == "delete-sequence" {
-			kind = "sequence"
-		}
+	if m.prompt == "delete-color" || m.prompt == "delete-sequence" || m.prompt == "delete-schedule" {
+		kind := strings.TrimPrefix(m.prompt, "delete-")
 		button := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
 		focusedButton := button.Foreground(lipgloss.Color("212")).Bold(true)
 		deleteButton, cancelButton := button.Render("Delete"), button.Render("Cancel")

@@ -131,6 +131,15 @@ Existing ids are not re-validated on load, only on save.
 Flags may precede the command (`--yes publish`); an unknown positional argument
 is an error rather than silently launching the TUI.
 
+`schedule delete <id>` and the web and TUI schedule deletes share one model
+function, `deleteLightingAssignment`. It removes the schedule's player script and
+playback helper, regenerates the `lighting_assignments` controller without it
+(or drops the controller with the last schedule), and revalidates. A deleted
+schedule reaches Home Assistant only through the normal publish removal
+approval above (`removedRefs`), which deletes the script, helper, and updated
+controller in one verified, rolled-back write; unpublished schedules just vanish
+from the draft.
+
 An empty local workspace is a valid web starting state; the web Home Assistant
 view offers an import that refreshes both snapshots and merges colors from
 Home Assistant into the local catalog, with imported values winning on matching
@@ -246,8 +255,8 @@ HA package path and guarded publisher.
 
 The web Home Assistant workspace leads with local publish status and a summary
 of added, updated, or removed sequences and schedules. Typing PUBLISH approves
-every removal in that diff; the CLI and TUI approve removals only through
-`--delete`. The web editor rechecks the on-disk draft and baseline on
+every removal in that diff; the TUI does too, plus any `--delete` refs, while
+the `publish` CLI approves removals only through `--delete`. The web editor rechecks the on-disk draft and baseline on
 every page load and form post and reloads them when a CLI import or publish
 changed them. An item edit submitted from a stale page is applied to the
 reloaded draft; import and publish instead return to the reloaded page for
