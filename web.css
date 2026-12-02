@@ -637,6 +637,86 @@ input:disabled {
   margin-bottom: .25rem;
 }
 
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0,0,0,0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The editor title is the name field: it reads as a heading until hovered or
+   focused, and a pencil hints that it can be edited. */
+.title-field {
+  position: relative;
+  display: block;
+  width: fit-content;
+  max-width: calc(100% + .5rem);
+  margin: 0 0 .25rem -.5rem;
+}
+
+/* Sized to the name so the pencil follows it; full width where unsupported. */
+@supports (field-sizing: content) {
+  .editor-heading .title-field input.title-input {
+    field-sizing: content;
+    min-width: 14ch;
+    max-width: 100%;
+  }
+}
+
+@supports not (field-sizing: content) {
+  .title-field {
+    width: auto;
+  }
+}
+
+.title-field::after {
+  content: "✎";
+  position: absolute;
+  right: .625rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  opacity: .45;
+  pointer-events: none;
+}
+
+.title-field:hover::after,.title-field:focus-within::after {
+  opacity: 1;
+}
+
+.editor-heading .title-field input.title-input {
+  min-height: 0;
+  padding: .25rem 2rem .25rem .5rem;
+  border-color: transparent;
+  background: transparent;
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.editor-heading .title-field input.title-input:hover {
+  border-color: var(--control-line);
+}
+
+.editor-heading .title-field input.title-input:focus {
+  border-color: var(--accent);
+  background: var(--field);
+}
+
+.editor-heading .title-field input.title-input::placeholder {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.editor-heading .title-field input.title-input[aria-invalid=true] {
+  border-color: var(--danger-line);
+}
+
 .editor-heading p {
   margin: 0;
 }
