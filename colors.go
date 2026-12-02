@@ -65,7 +65,10 @@ func sortedStrings(values []string) []string {
 
 func upsertColor(bundle Bundle, id string, color ColorDefinition) (Bundle, error) {
 	color.X, color.Y = normalizeXY(color.X), normalizeXY(color.Y)
-	if id == "" || color.Name == "" || color.X < 0 || color.Y <= 0 || color.X+color.Y > 1 {
+	if !colorSlug.MatchString(id) {
+		return Bundle{}, fieldErrorf("display_name", "color id %q must use lowercase letters, digits and single underscores", id)
+	}
+	if color.Name == "" || color.X < 0 || color.Y <= 0 || color.X+color.Y > 1 {
 		return Bundle{}, fmt.Errorf("invalid color definition")
 	}
 	result, err := cloneBundle(bundle)

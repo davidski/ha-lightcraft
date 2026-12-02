@@ -45,8 +45,9 @@ compiled into generated scripts.
 - HA file ownership: one designer-owned native YAML package contains all three
   managed configuration kinds; unrelated Home Assistant entries remain in
   separate files.
-- Dates: fixed or anchor-relative windows; generated automations evaluate time
-  in HA's timezone. Date ranges are inclusive and may be annual or one-off.
+- Dates: fixed windows only, either annual (`M-D`) or one-off (`YYYY-M-D`);
+  there are no anchor-relative windows (e.g. "the week before Thanksgiving").
+  Generated automations evaluate time in HA's timezone. Date ranges are inclusive.
   All-day assignments use the complete date window without daily start/stop
   times.
 - Production schedules: HA automations/scripts. The designer generates and
@@ -102,15 +103,33 @@ HA package -> `<data>/current` -> `<data>/proposed` -> TUI/web edit -> native HA
                                                                          rollback on error
 ```
 
-The `color` and `sequence` subcommands (`cli_edit.go`) are a third draft
-editor. They load `<data>/proposed` with `LoadDraftBundle`, mutate with the same
-helpers as the web editor (`upsertColor`, `saveColorSequence`, and the deletes),
+The `color`, `sequence` and `schedule` subcommands (`cli_edit.go`) are a third
+draft editor. They load `<data>/proposed` with `LoadDraftBundle`, mutate with the same
+helpers as the web editor (`upsertColor`, `saveColorSequence`,
+`saveLightingAssignment`, and the deletes),
 then run `ValidateBundle` and `validateLighting` and save with
 `SaveBundleAtWithReferences`, so a running web editor reloads the change from
 disk. They write only the draft and never publish. A color delete is refused
 while any sequence step carries its name (steps copy name and XY, so the catalog
 holds no id link); a sequence delete is refused while a schedule uses it. Steps
-take name and XY from the catalog, as the web form does.
+take name and XY from the catalog, as the web form does. `schedule set` updates
+an existing schedule field by field, so only changed flags are needed. The CLI
+works offline: unlike the web form it neither resolves light groups nor checks
+targets or WLED presets against the HA inventory, so targets must be `light.*`
+entities. `schedule delete` removes the player and playback helper and
+regenerates the controller (dropping it with the last schedule); publishing the
+removal still needs `--delete` approval. Ids come from the positional `<id>` or
+`--id`; without one, `set` derives it from `--name` and refuses to overwrite.
+
+Ids become Home Assistant object ids, and HA rejects non-slugs (double or edge
+underscores) only at config reload, after the publish. `colorID` therefore
+collapses and trims underscores, and `entityName` (sequences, schedules, light
+ids) and `colorSlug` (colors) validate saves against the same slug shape.
+Existing ids are not re-validated on load, only on save.
+
+`publish` is headless-safe: it never opens the TUI, and `--yes` skips the prompt.
+Flags may precede the command (`--yes publish`); an unknown positional argument
+is an error rather than silently launching the TUI.
 
 An empty local workspace is a valid web starting state; the web Home Assistant
 view offers an import that refreshes both snapshots and merges colors from

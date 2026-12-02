@@ -63,13 +63,16 @@ func (a LightingAssignment) level() int {
 	return max(a.Priority, 1)
 }
 
-var entityName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+// HA slugs: lowercase words joined by single underscores, with no leading or
+// trailing underscore. HA rejects anything else at config reload.
+var entityName = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
+var colorSlug = regexp.MustCompile(`^[a-z0-9]+(_[a-z0-9]+)*$`)
 var annualDatePattern = regexp.MustCompile(`^\d{1,2}-\d{1,2}$`)
 var datedDatePattern = regexp.MustCompile(`^\d{4}-\d{1,2}-\d{1,2}$`)
 
 func (s ColorSequence) Validate() error {
 	if !entityName.MatchString(s.ID) || strings.TrimSpace(s.Name) == "" {
-		return fieldErrorf("display_name", "sequence needs a name and a lowercase identifier")
+		return fieldErrorf("display_name", "sequence needs a name and an id of lowercase letters, digits and single underscores, starting with a letter (got %q)", s.ID)
 	}
 	if len(s.Steps) == 0 {
 		return fieldErrorf("steps", "add at least one color step")
@@ -86,8 +89,11 @@ func (s ColorSequence) Validate() error {
 }
 
 func (a LightingAssignment) Validate() error {
-	if !entityName.MatchString(a.ID) || strings.TrimSpace(a.Name) == "" {
+	if strings.TrimSpace(a.Name) == "" {
 		return fieldErrorf("schedule_title", "assignment needs a name")
+	}
+	if !entityName.MatchString(a.ID) {
+		return fieldErrorf("schedule_title", "schedule id %q must use lowercase letters, digits and single underscores, starting with a letter", a.ID)
 	}
 	switch {
 	case a.Priority < 0 || a.Priority > 100:
@@ -680,6 +686,40 @@ func saveLightingAssignment(bundle Bundle, a LightingAssignment) (Bundle, error)
 		return Bundle{}, err
 	}
 	if err := validateLighting(result); err != nil {
+		return Bundle{}, err
+	}
+	return withHash(result)
+}
+
+func deleteLightingAssignment(bundle Bundle, id string) (Bundle, error) {
+	if _, ok := lightingAssignments(bundle)[id]; !ok {
+		return Bundle{}, fmt.Errorf("schedule %q not found", id)
+	}
+	result, err := cloneBundle(bundle)
+	if err != nil {
+		return Bundle{}, err
+	}
+	for kind, data := range map[ConfigKind]any{Scripts: result.Files[Scripts].Data, Helpers: result.Files[Helpers].Data} {
+		values, _ := data.(map[string]any)
+		delete(values, assignmentPrefix+id)
+		result.Files[kind] = Config{Kind: kind, Data: values}
+	}
+	if len(lightingAssignments(result)) == 0 {
+		// No schedule is left to control, and validateLighting no longer requires the controller.
+		config := result.Files[Automations]
+		values, _ := config.Data.([]any)
+		kept := values[:0:0]
+		for _, value := range values {
+			if entry, ok := value.(map[string]any); !ok || entry["id"] != lightingControllerID {
+				kept = append(kept, value)
+			}
+		}
+		config.Data = kept
+		result.Files[Automations] = config
+		return withHash(result)
+	}
+	result, err = UpsertAutomation(result, lightingController(result))
+	if err != nil {
 		return Bundle{}, err
 	}
 	return withHash(result)
