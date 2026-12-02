@@ -915,6 +915,9 @@ func (m statusModel) renderLighting() string {
 					if lightIsGroup(m.inventoryStates[ids[i]]) {
 						label = mark + "GROUP · " + lightName(m.inventoryStates[ids[i]], ids[i]) + " · " + ids[i]
 					}
+					if note, _ := lightColorNote(ids[i], m.inventoryStates); note != "" {
+						label += " · " + note
+					}
 				}
 				if i == e.pick {
 					label = selectedStyle.Render("❯ " + label)
