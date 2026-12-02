@@ -1117,6 +1117,11 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
+.cue-table th:not(:nth-child(2)),
+.cue-table td:not(:nth-child(2)) {
+  text-align: right;
+}
+
 .cue-table tr:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
