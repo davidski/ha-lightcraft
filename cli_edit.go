@@ -115,14 +115,9 @@ func runEdit(group string, args []string, out io.Writer) error {
 		}
 		next, err = upsertColor(bundle, id, ColorDefinition{Name: strings.TrimSpace(*name), X: *x, Y: *y})
 	case "color delete":
-		// Sequence steps copy a color's name and XY, so match on name.
 		if color, ok := colorDefinitions(bundle)[id]; ok {
-			for _, s := range colorSequences(bundle) {
-				for _, step := range s.Steps {
-					if strings.EqualFold(step.Name, color.Name) {
-						return fmt.Errorf("color %q is used by sequence %q", id, s.ID)
-					}
-				}
+			if used := sequencesUsingColor(bundle, color); len(used) > 0 {
+				return fmt.Errorf("color %q is used by sequence %q", id, used[0].ID)
 			}
 		}
 		next, err = deleteColor(bundle, id)
