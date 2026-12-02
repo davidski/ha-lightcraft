@@ -785,7 +785,7 @@ func TestWebScheduleLightPickerAndPlayback(t *testing.T) {
 		request.Host = "127.0.0.1:8080"
 		handler.ServeHTTP(response, request)
 		body = response.Body.String()
-		for _, want := range append(failed.want, `<div class="notice error" role="alert">Could not update draft: `) {
+		for _, want := range append(failed.want, `<div class="notice error" role="alert"><span>Could not update draft: `) {
 			if !strings.Contains(body, want) {
 				t.Errorf("failed %s lost %q", failed.path, want)
 			}
