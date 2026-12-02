@@ -736,6 +736,80 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   padding-right: .375rem;
+  /* Overflow cue: fade the content (not a color) so both themes work. Fallback: static bottom fade. */
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 2rem), transparent);
+}
+
+/* Scroll-driven: top fade appears once scrolled, bottom fade gone at the end, none when it doesn't overflow. */
+@property --fade-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-bottom {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes catalog-fade {
+  0% {
+    --fade-top: 0px;
+    --fade-bottom: 2rem;
+  }
+  5% {
+    --fade-top: 2rem;
+  }
+  95% {
+    --fade-bottom: 2rem;
+  }
+  100% {
+    --fade-top: 2rem;
+    --fade-bottom: 0px;
+  }
+}
+
+@supports (animation-timeline: scroll()) {
+  .grid>.catalog>.items {
+    mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent);
+    animation: catalog-fade linear both;
+    animation-timeline: scroll(self);
+  }
+}
+
+.items.compact a {
+  padding: .25rem .75rem;
+  margin-bottom: .125rem;
+}
+
+.color-name {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  line-height: 1.25;
+}
+
+.color-name > span:last-child,
+.color-meta {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.swatch {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--muted) 70%, transparent);
+}
+
+.color-meta {
+  line-height: 1.2;
+  font-family: var(--font-mono);
+  font-size: .6875rem;
 }
 
 @media(max-width:760px) {
@@ -745,6 +819,11 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
   }
   .grid>.catalog>.items {
     padding-right: 0;
+    mask-image: none;
+    animation: none;
+  }
+  .catalog .items li:has(.color-meta) {
+    max-width: 16rem;
   }
   .grid {
     grid-template-columns: 1fr;

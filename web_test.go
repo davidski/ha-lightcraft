@@ -766,7 +766,7 @@ func TestWebScheduleLightPickerAndPlayback(t *testing.T) {
 		want           []string
 	}{
 		{"/color", "/?view=colors&edit=red", url.Values{"id": {"red"}, "display_name": {"Red edited"}, "x": {"0.8"}, "y": {"0.8"}},
-			[]string{`value="Red edited"`, `name="x" type="number" step="any" required value="0.8"`, `class="active" aria-current="true">Red `, `required value="0.8" aria-invalid="true" aria-describedby="error-xy">`, `<span class="field-error" id="error-xy">CIE x must be 0 or more, y above 0, and x + y at most 1</span>`}},
+			[]string{`value="Red edited"`, `name="x" type="number" step="any" required value="0.8"`, `class="active" aria-current="true"><span class="color-name"><i class="swatch" aria-hidden="true" style="background:`, `<span>Red</span>`, `required value="0.8" aria-invalid="true" aria-describedby="error-xy">`, `<span class="field-error" id="error-xy">CIE x must be 0 or more, y above 0, and x + y at most 1</span>`}},
 		{"/sequence", "/?view=sequences&edit=red_loop", url.Values{"id": {"red_loop"}, "display_name": {"Red loop edited"}, "step_color": {"red", "red"}, "step_brightness": {"40", "60"}, "step_hold": {"2", "3"}, "step_transition": {"5", "0.5"}},
 			[]string{`value="Red loop edited"`, `required value="40"`, `required value="60"`, `name="step_transition" type="number" min="0" step="any" required value="5"`, `id="sequence-preview"`, `<select name="step_color" required aria-invalid="true" aria-describedby="error-step-0">`, `<span class="field-error" id="error-step-0">Step 1: brightness`}},
 	} {
