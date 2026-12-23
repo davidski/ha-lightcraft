@@ -244,6 +244,8 @@ takes them back on the release. A pause turns off all of its current lights,
 since a paused assignment keeps owning them. Stopping highest tier first keeps
 this correct when tiers stop together: a lower tier stopping in the same run
 turns those lights off itself.
+The off waits 2 seconds after the player stops, so a `turn_on` the player
+already sent over Zigbee cannot land after it and leave a light on.
 
 ## Compatibility and ownership
 

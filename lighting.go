@@ -425,6 +425,8 @@ func assignmentStopActions(a LightingAssignment, lights any, guard string) []any
 	status := "input_select." + assignmentPrefix + a.ID
 	stop := []any{map[string]any{"action": "script.turn_off", "target": map[string]any{"entity_id": player}}}
 	if a.Finish == "off" {
+		// Let turn_on commands the stopped player already sent land before the off.
+		stop = append(stop, map[string]any{"delay": map[string]any{"seconds": 2}})
 		off := any(map[string]any{"action": "light.turn_off", "target": map[string]any{"entity_id": lights}})
 		if guard != "" {
 			off = map[string]any{"if": guard, "then": []any{off}}

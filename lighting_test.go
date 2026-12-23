@@ -1618,3 +1618,17 @@ func TestScheduleDeletionRequiresConfirmationInTUI(t *testing.T) {
 		t.Fatalf("confirmed delete left schedules %v (dirty=%t, message=%q)", lightingAssignments(m.bundle), m.dirty, m.message)
 	}
 }
+
+func TestAssignmentStopWaitsBeforeTurnOff(t *testing.T) {
+	stop := assignmentStopActions(testLightingAssignment(), "{{ off }}", "")[0].(map[string]any)["then"].([]any)
+	if stop[0].(map[string]any)["action"] != "script.turn_off" || stop[1].(map[string]any)["delay"] == nil || stop[2].(map[string]any)["action"] != "light.turn_off" {
+		t.Fatalf("stop must be script.turn_off, delay, light.turn_off: %#v", stop)
+	}
+	leave := testLightingAssignment()
+	leave.Finish = "leave"
+	for _, step := range assignmentStopActions(leave, "{{ off }}", "")[0].(map[string]any)["then"].([]any) {
+		if step.(map[string]any)["delay"] != nil {
+			t.Fatalf("finish=leave must not delay: %#v", step)
+		}
+	}
+}
