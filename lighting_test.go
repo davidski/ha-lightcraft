@@ -634,7 +634,7 @@ func TestScheduleFormSeparatorsAlign(t *testing.T) {
 			rows int
 		}{
 			{id: "exterior", rows: 13},
-			{id: "floating_string", rows: 12},
+			{id: "floating_string", rows: 13},
 		} {
 			m := statusModel{bundle: bundle, width: size[0], height: size[1]}
 			m.editLightingAssignment(test.id)
@@ -835,7 +835,7 @@ func TestTUIWLEDAssignmentForm(t *testing.T) {
 	m.lighting.focus = assignmentTypeField
 	updated, _ := m.updateLighting(tea.KeyMsg{Type: tea.KeyRight})
 	m = updated.(statusModel)
-	if !m.lighting.assignmentWLED() || len(m.lighting.fields) != 12 {
+	if !m.lighting.assignmentWLED() || len(m.lighting.fields) != 13 {
 		t.Fatalf("keyboard kind switch did not open WLED form: %#v", m.lighting.labels)
 	}
 	if m.lighting.fields[wledLightField].Value() != "" || m.lighting.fields[wledFirstDateField].Value() != "11-15" || m.lighting.fields[wledLastDateField].Value() != "01-15" || m.lighting.fields[wledDailyStartField].Value() != "17:00" || m.lighting.fields[wledDailyStopField].Value() != "23:00" || m.lighting.fields[wledFinishField].Value() != "leave" || m.lighting.fields[wledEnabledField].Value() != "enabled" {
@@ -1359,16 +1359,34 @@ func TestSchedulePriorityOverlapRules(t *testing.T) {
 	if err := eve.Validate(); err != nil {
 		t.Fatalf("priority 100 rejected: %v", err)
 	}
-	wled := testWLEDAssignment()
-	wled.Priority = 2
-	if err := wled.Validate(); errorField(err) != "priority" {
-		t.Fatalf("WLED priority: %v", err)
-	}
-	// WLED keeps today's rule: no layering over a color schedule.
+	// WLED layers like color: equal priority conflicts, a different one plays on top.
 	color := testLightingAssignment()
 	color.Targets, color.Priority, color.AllDay = []string{"light.floating_string"}, 1, true
 	if !assignmentsOverlap(color, testWLEDAssignment()) {
-		t.Fatal("WLED and a prioritized color schedule may share a light")
+		t.Fatal("WLED and a color schedule at equal priority may share a light")
+	}
+	wled := testWLEDAssignment()
+	wled.Priority = 2
+	if err := wled.Validate(); err != nil || assignmentsOverlap(color, wled) {
+		t.Fatalf("WLED priority 2 did not layer over priority 1: %v", err)
+	}
+	if !outranks(wled, color) || outranks(color, wled) {
+		t.Fatal("higher WLED does not outrank the color schedule on its light")
+	}
+	c := lightingController(Bundle{Files: map[ConfigKind]Config{Scripts: {Kind: Scripts, Data: map[string]any{
+		assignmentPrefix + "low":  assignmentScript(LightingAssignment{ID: "low", Name: "Low", WLED: wled.WLED, Start: "01-01", End: "12-31", AllDay: true, Finish: "off", Enabled: true}),
+		assignmentPrefix + "high": assignmentScript(LightingAssignment{ID: "high", Name: "High", WLED: wled.WLED, Start: "01-01", End: "12-31", AllDay: true, Finish: "off", Enabled: true, Priority: 3}),
+	}}}})
+	text := stringMustJSON(c)
+	for _, want := range []string{
+		// The lower WLED stands down while the higher one owns, and its finish=off spares the light.
+		`[\"input_select.lighting_assignment_high\"] | reject('is_state', 'idle') | list | count \u003e 0`,
+		`[\"input_select.lighting_assignment_low\"] | select('is_state', 'running') | list | count == 0`,
+		`"entity_id":["input_select.lighting_assignment_high"],"from":"idle","id":"claim"`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("WLED tier controller missing %s: %s", want, text)
+		}
 	}
 }
 

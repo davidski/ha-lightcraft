@@ -859,7 +859,7 @@ func (a *webApp) saveSchedule(w http.ResponseWriter, r *http.Request) {
 	a.post(w, r, "schedules", "Draft updated.", "Could not update draft", true, func(bundle Bundle, form url.Values) (Bundle, error) {
 		pending := webAssignmentFromForm(form)
 		assignment := LightingAssignment{ID: pending.ID, Name: pending.Name, Sequence: pending.Sequence, Targets: form["targets"], Start: pending.Start, End: pending.End, On: pending.On, Off: pending.Off, Finish: pending.Finish, Enabled: pending.Enabled, AllDay: pending.AllDay, Fallback: pending.Fallback}
-		if pending.Priority != "" && pending.Kind != "wled" && !pending.Fallback {
+		if pending.Priority != "" && (pending.Kind == "wled" || !pending.Fallback) {
 			var err error
 			if assignment.Priority, err = strconv.Atoi(pending.Priority); err != nil {
 				return Bundle{}, fieldErrorf("priority", "priority must be a whole number")

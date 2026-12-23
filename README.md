@@ -212,13 +212,14 @@ take effect. When an assignment stops, its configured `off` or `leave` behavior
 applies; pause stops the player, and resume returns to the normal date and time
 rules.
 
-Color-sequence schedules may overlap on the same lights when their priorities
-differ: the higher priority plays, and lower ones take the lights back when it
+Schedules, color-sequence or WLED, may overlap on the same lights when their
+priorities differ: the higher priority plays, and lower ones take the lights back when it
 stops. For example, a Christmas schedule (Dec 20–26, priority 2) can sit on top
 of a Winter schedule (Dec 1–Feb 28, priority 1) and the default schedule, which
 lights only what no other schedule is using. Priorities run 1–100 (default 1). Schedules with equal priority
-cannot overlap, and a WLED schedule never shares a light with another schedule
-except the default.
+cannot overlap. A WLED schedule plays whole or not at all: while a higher
+priority holds its light or preset selector it stands down, and it restarts
+its preset when that schedule stops.
 
 ### WLED ownership
 
