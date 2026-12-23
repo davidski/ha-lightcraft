@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWebHealthz(t *testing.T) {
@@ -1327,5 +1328,23 @@ func TestWebColorEditorListsUsingSequences(t *testing.T) {
 	}
 	if body := get(""); strings.Contains(body, `class="color-usage"`) {
 		t.Fatal("new color shows usage")
+	}
+}
+
+func TestWebRestartRequiresTokenThenRestarts(t *testing.T) {
+	app, err := newWebApp(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted := make(chan struct{})
+	old := restartProcess
+	restartProcess = func() { close(restarted) }
+	t.Cleanup(func() { restartProcess = old })
+	postForm(t, app.handler(), "/restart", url.Values{"token": {"wrong"}}, http.StatusForbidden)
+	postForm(t, app.handler(), "/restart", url.Values{"token": {app.token}}, http.StatusOK)
+	select {
+	case <-restarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("restart was not triggered")
 	}
 }

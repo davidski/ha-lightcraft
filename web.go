@@ -10,7 +10,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"html"
 	"html/template"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -22,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -404,9 +407,55 @@ func (a *webApp) handler() http.Handler {
 	mux.HandleFunc("POST /publish", a.publishDraft)
 	mux.HandleFunc("POST /inventory", a.refreshInventoryPost)
 	mux.HandleFunc("POST /playback", a.controlPlayback)
+	mux.HandleFunc("POST /restart", a.restartServer)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mux.ServeHTTP(w, stripForwardedWebPrefix(r, forwardedWebPrefix(r)))
 	})
+}
+
+// restartProcess replaces this process with a fresh copy of itself (same PID,
+// arguments and environment), so a lost HA connection is re-established
+// without relying on the container's restart policy.
+var restartProcess = func() {
+	exe, err := os.Executable()
+	if err == nil {
+		err = syscall.Exec(exe, os.Args, os.Environ())
+	}
+	log.Printf("restart failed: %v", err)
+	os.Exit(1) // the container's restart policy brings it back
+}
+
+func (a *webApp) restartServer(w http.ResponseWriter, r *http.Request) {
+	if !a.validWebHost(r.Host) {
+		http.Error(w, "invalid host", http.StatusForbidden)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	if origin := r.Header.Get("Origin"); origin != "" {
+		if parsed, err := url.Parse(origin); err != nil || parsed.Host != r.Host {
+			http.Error(w, "invalid origin", http.StatusForbidden)
+			return
+		}
+	}
+	if subtle.ConstantTimeCompare([]byte(r.Form.Get("token")), []byte(a.token)) != 1 {
+		http.Error(w, "invalid session token", http.StatusForbidden)
+		return
+	}
+	home := html.EscapeString(webPath(forwardedWebPrefix(r), "/?view=yaml"))
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = fmt.Fprintf(w, `<!DOCTYPE html><meta http-equiv="refresh" content="5;url=%s"><title>Restarting</title><p>Restarting the server to reconnect to Home Assistant… This page reloads in a few seconds. <a href="%s">Reload now</a></p>`, home, home)
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
+	go func() {
+		a.mu.Lock() // wait out any in-flight write; never released
+		time.Sleep(200 * time.Millisecond)
+		restartProcess()
+	}()
 }
 
 func healthz(w http.ResponseWriter, _ *http.Request) {
