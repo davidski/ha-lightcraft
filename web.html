@@ -52,6 +52,7 @@ const loop=document.querySelector('[name=repeat]').checked;document.querySelecto
 {{if eq .View "yaml"}}
 <div class="publish-workspace">
 <section class="panel">
+<form method="post" action="/restart" class="restart-form"><input type="hidden" name="token" value="{{.Token}}"><button title="Restart the server process to reconnect to Home Assistant">Restart server</button></form>
 <div class="publish-heading"><div><h2>Home Assistant</h2><p class="status">{{if .Diff}}{{.ChangeSummary}}{{else}}No local changes to publish.{{end}}</p></div>{{if not .PublishReady}}<button disabled>Publish changes</button>{{end}}</div>
 {{if .PublishReady}}<p class="status">Changes will be validated, backed up, published, reloaded, and verified. Any failure triggers rollback.</p><form method="post" action="/publish"><input type="hidden" name="token" value="{{.Token}}"><input type="hidden" name="hash" value="{{.Hash}}"><label for="publish-confirmation">Type PUBLISH to confirm</label><input id="publish-confirmation" name="confirmation" required pattern="PUBLISH" autocomplete="off"><button>Publish changes</button></form>{{else}}{{if and .PublishReason (ne .PublishReason "No local changes to publish.")}}<p class="status">{{.PublishReason}}</p>{{end}}{{end}}
 </section>
