@@ -67,6 +67,7 @@ const (
 	wledDailyStopField  = 9
 	wledFinishField     = 10
 	wledEnabledField    = 11
+	wledPriorityField   = 12
 )
 
 func controlLightingCmd(api StateAPI, id, option string) tea.Cmd {
@@ -163,7 +164,7 @@ func (m *statusModel) openLightingAssignmentForm(a LightingAssignment) {
 		dailyStop = "00:00"
 	}
 	if a.WLED != nil {
-		m.lighting.openForm("assignment", []string{"Program type", "Name", "WLED light", "Preset/playlist", "Program option", "First date", "Last date", "All day", "Daily start", "Daily stop", "When schedule stops", "Schedule"}, []string{assignmentTypeWLED, a.Name, a.WLED.Light, a.WLED.Select, a.WLED.Option, a.Start, a.End, map[bool]string{true: "enabled", false: "disabled"}[a.AllDay], dailyStart, dailyStop, a.Finish, map[bool]string{true: "enabled", false: "disabled"}[a.Enabled]})
+		m.lighting.openForm("assignment", []string{"Program type", "Name", "WLED light", "Preset/playlist", "Program option", "First date", "Last date", "All day", "Daily start", "Daily stop", "When schedule stops", "Schedule", "Priority"}, []string{assignmentTypeWLED, a.Name, a.WLED.Light, a.WLED.Select, a.WLED.Option, a.Start, a.End, map[bool]string{true: "enabled", false: "disabled"}[a.AllDay], dailyStart, dailyStop, a.Finish, map[bool]string{true: "enabled", false: "disabled"}[a.Enabled], strconv.Itoa(a.level())})
 		return
 	}
 	m.lighting.openForm("assignment", []string{"Program type", "Name", "Sequence", "Lights", "First date", "Last date", "All day", "Daily start", "Daily stop", "When schedule stops", "Schedule", "Default", "Priority"}, []string{assignmentTypeColor, a.Name, a.Sequence, strings.Join(a.Targets, ";"), a.Start, a.End, map[bool]string{true: "enabled", false: "disabled"}[a.AllDay], dailyStart, dailyStop, a.Finish, map[bool]string{true: "enabled", false: "disabled"}[a.Enabled], map[bool]string{true: "enabled", false: "disabled"}[a.Fallback], strconv.Itoa(a.level())})
@@ -187,7 +188,7 @@ func (m *statusModel) switchLightingAssignmentKind(wled bool, sequence string) {
 	}
 	a.Targets = nil
 	if wled {
-		a.Sequence, a.Priority = "", 0
+		a.Sequence, a.Fallback = "", false
 		a.WLED = &WLEDProgram{}
 	} else {
 		if sequence == "" {
@@ -322,7 +323,11 @@ func (m *statusModel) saveLightingForm() {
 			a.On, a.Off, a.Finish = values[wledDailyStartField], values[wledDailyStopField], values[wledFinishField]
 			a.AllDay = values[wledAllDayField] == "enabled"
 			a.Enabled = values[wledEnabledField] == "enabled"
-			a.Sequence, a.Targets, a.Fallback, a.Priority = "", nil, false, 0
+			a.Sequence, a.Targets, a.Fallback = "", nil, false
+			if a.Priority, err = strconv.Atoi(values[wledPriorityField]); err != nil {
+				e.error = "Priority must be a whole number 1–100 (higher wins on shared lights)."
+				return
+			}
 			a.WLED = &WLEDProgram{Light: values[wledLightField], Select: values[wledSelectField], Option: values[wledOptionField]}
 			if a.AllDay {
 				a.On, a.Off = "", ""
@@ -1062,9 +1067,9 @@ func (m statusModel) renderLighting() string {
 			if e.form == "assignment" {
 				var hints []string
 				if e.assignmentWLED() {
-					hints = []string{"Choose Color sequence or WLED preset/playlist.", "Enter a descriptive schedule name.", "Enter chooses a WLED light.", "Enter chooses a WLED preset/playlist selector.", "Enter chooses an option from that selector.", "Use M-D or MM-DD, or YYYY-M-D or YYYY-MM-DD.", "Use the same format as First date; this date is included.", "Choose enabled or disabled. Daily fields are ignored when enabled.", "Use HH:MM or sunset.", "Use HH:MM; ignored when all day is enabled.", "Choose Turn lights off or Leave current light state.", "Choose enabled or disabled."}
+					hints = []string{"Choose Color sequence or WLED preset/playlist.", "Enter a descriptive schedule name.", "Enter chooses a WLED light.", "Enter chooses a WLED preset/playlist selector.", "Enter chooses an option from that selector.", "Use M-D or MM-DD, or YYYY-M-D or YYYY-MM-DD.", "Use the same format as First date; this date is included.", "Choose enabled or disabled. Daily fields are ignored when enabled.", "Use HH:MM or sunset.", "Use HH:MM; ignored when all day is enabled.", "Choose Turn lights off or Leave current light state.", "Choose enabled or disabled.", "1–100; on a shared light the higher priority plays. Equal priorities cannot overlap."}
 				} else {
-					hints = []string{"Choose Color sequence or WLED preset/playlist.", "Enter a descriptive schedule name.", "Enter chooses a color sequence.", "Enter chooses lights; separate typed entity IDs with ;.", "Use M-D or MM-DD, or YYYY-M-D or YYYY-MM-DD.", "Use the same format as First date; this date is included.", "Choose enabled or disabled. Daily fields are ignored when enabled.", "Use HH:MM or sunset.", "Use HH:MM; ignored when all day is enabled.", "Choose Turn lights off or Leave current light state.", "Choose enabled or disabled.", "Enabled: fills lights no other schedule uses (lowest priority).", "0–99; on shared lights the higher priority plays. Equal priorities cannot overlap."}
+					hints = []string{"Choose Color sequence or WLED preset/playlist.", "Enter a descriptive schedule name.", "Enter chooses a color sequence.", "Enter chooses lights; separate typed entity IDs with ;.", "Use M-D or MM-DD, or YYYY-M-D or YYYY-MM-DD.", "Use the same format as First date; this date is included.", "Choose enabled or disabled. Daily fields are ignored when enabled.", "Use HH:MM or sunset.", "Use HH:MM; ignored when all day is enabled.", "Choose Turn lights off or Leave current light state.", "Choose enabled or disabled.", "Enabled: fills lights no other schedule uses (lowest priority).", "1–100; on shared lights the higher priority plays. Equal priorities cannot overlap."}
 				}
 				lines = append(lines, hints[e.focus])
 			}

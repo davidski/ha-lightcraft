@@ -53,8 +53,8 @@ type LightingAssignment struct {
 	// Fallback (shown as Default) lights only the targets no other running or
 	// paused assignment owns, so it never conflicts with regular assignments.
 	Fallback bool `json:"fallback,omitempty"`
-	// Priority layers color schedules (1–100): on a shared light the higher one
-	// plays. 1 is stored as 0 and omitted, so baseline schedules keep their YAML.
+	// Priority layers schedules (1–100): on a shared light or WLED selector the
+	// higher one plays. 1 is stored as 0 and omitted, so baseline schedules keep their YAML.
 	Priority int `json:"priority,omitempty"`
 }
 
@@ -98,8 +98,6 @@ func (a LightingAssignment) Validate() error {
 	switch {
 	case a.Priority < 0 || a.Priority > 100:
 		return fieldErrorf("priority", "priority must be 1–100")
-	case a.level() != 1 && a.WLED != nil:
-		return fieldErrorf("priority", "WLED schedules have no priority")
 	case a.level() != 1 && a.Fallback:
 		return fieldErrorf("priority", "the default schedule is always the lowest priority")
 	}
@@ -446,18 +444,17 @@ func assignmentTier(a LightingAssignment) int {
 }
 
 // outranks reports whether b's lights come before a's. Every regular
-// schedule, WLED included, outranks the default; a color schedule outranks a
-// lower-priority one it shares a light with. WLED has no other tier because
-// it may not overlap color schedules at all.
+// schedule, WLED included, outranks the default; a schedule, color or WLED,
+// outranks a lower-priority one it shares a light or WLED selector with.
 func outranks(b, a LightingAssignment) bool {
 	if a.Fallback {
 		return !b.Fallback
 	}
-	if b.Fallback || a.WLED != nil || b.WLED != nil || b.level() <= a.level() {
+	if b.Fallback || b.level() <= a.level() {
 		return false
 	}
-	for _, light := range a.Targets {
-		if containsString(b.Targets, light) {
+	for _, resource := range assignmentResources(a) {
+		if containsString(assignmentResources(b), resource) {
 			return true
 		}
 	}
@@ -495,13 +492,8 @@ func lightingController(bundle Bundle) map[string]any {
 		running := map[string]any{"action": "input_select.select_option", "target": map[string]any{"entity_id": status}, "data": map[string]any{"option": "running"}}
 		variables := map[string]any{"variables": map[string]any{"assignment": jsonValue(a)}}
 		playerOff := map[string]any{"condition": "state", "entity_id": player, "state": "off"}
-		if a.WLED != nil {
-			branch := map[string]any{"conditions": append(append([]any(nil), eligible...), playerOff), "sequence": []any{running, map[string]any{"action": "script.turn_on", "target": map[string]any{"entity_id": player}}}}
-			stopActions = append(stopActions, variables, map[string]any{"if": notEligible, "then": assignmentStopActions(a, assignmentTargetLights(a), "")})
-			startActions = append(startActions, variables, map[string]any{"choose": []any{branch}})
-			continue
-		}
-		var higher, lower, higherIDs []string
+		var higher, lower []string
+		higherIDs, lowerIDs := []string{}, []string{}
 		for _, otherID := range byID {
 			other := assignments[otherID]
 			if outranks(other, a) {
@@ -510,7 +502,26 @@ func lightingController(bundle Bundle) map[string]any {
 				owner[helper(otherID)] = true
 			} else if outranks(a, other) {
 				lower = append(lower, lightsWhile(otherID, "is_state('"+helper(otherID)+"', 'running')"))
+				lowerIDs = append(lowerIDs, helper(otherID))
 			}
+		}
+		if a.WLED != nil {
+			// A WLED program plays whole or not at all: while a higher tier owns its
+			// light or selector it stands down to idle, and the release restarts it.
+			// finish=off leaves the light to a higher owner or a running lower tier.
+			blocked := "{{ " + stringMustJSON(higherIDs) + " | reject('is_state', 'idle') | list | count > 0 }}"
+			guard := "{{ " + stringMustJSON(higherIDs) + " | reject('is_state', 'idle') | list | count == 0 and (is_state('" + status + "', 'paused') or " + stringMustJSON(lowerIDs) + " | select('is_state', 'running') | list | count == 0) }}"
+			yield := a
+			yield.Finish = "leave"
+			standDown := map[string]any{"conditions": append(append([]any(nil), eligible...), map[string]any{"condition": "template", "value_template": blocked}), "sequence": assignmentStopActions(yield, nil, "")}
+			branch := map[string]any{"conditions": append(append([]any(nil), eligible...), playerOff), "sequence": []any{running, map[string]any{"action": "script.turn_on", "target": map[string]any{"entity_id": player}}}}
+			stopActions = append(stopActions, variables, map[string]any{"if": notEligible, "then": assignmentStopActions(a, assignmentTargetLights(a), guard)})
+			choose := []any{branch}
+			if len(higherIDs) > 0 {
+				choose = []any{standDown, branch}
+			}
+			startActions = append(startActions, variables, map[string]any{"choose": choose})
+			continue
 		}
 		// Separate blocks: free reads assignment, off reads free.
 		free := map[string]any{"variables": map[string]any{"free": fallbackFreeTemplate(higher)}}
@@ -939,8 +950,8 @@ func assignmentMinutes(a LightingAssignment, minute int) bool {
 
 func assignmentsOverlap(a, b LightingAssignment) bool {
 	// Only one default exists (validateLighting), and it never conflicts;
-	// color schedules at different priorities layer rather than conflict.
-	if !a.Enabled || !b.Enabled || a.Fallback || b.Fallback || a.WLED == nil && b.WLED == nil && a.level() != b.level() {
+	// schedules at different priorities layer rather than conflict.
+	if !a.Enabled || !b.Enabled || a.Fallback || b.Fallback || a.level() != b.level() {
 		return false
 	}
 	shared := false
@@ -1032,10 +1043,7 @@ func validateLighting(bundle Bundle) error {
 		}
 		for otherID, other := range assignments {
 			if id < otherID && assignmentsOverlap(a, other) {
-				if a.WLED == nil && other.WLED == nil {
-					return fieldErrorf("priority", "%s and %s overlap on the same light at priority %d; choose a different priority, dates, hours, or lights", a.Name, other.Name, a.level())
-				}
-				return fmt.Errorf("%s and %s overlap on the same light; choose different dates, hours, or lights", a.Name, other.Name)
+				return fieldErrorf("priority", "%s and %s overlap on the same light at priority %d; choose a different priority, dates, hours, or lights", a.Name, other.Name, a.level())
 			}
 		}
 	}

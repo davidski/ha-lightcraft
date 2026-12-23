@@ -56,11 +56,11 @@ compiled into generated scripts.
   against ordinary light targets, or activates a named WLED preset/playlist
   through an explicit HA light entity, select entity, and select option. WLED
   programs belong to assignments, never to color-sequence steps.
-- Schedule layering: color-sequence assignments carry an integer `priority`
+- Schedule layering: assignments, color and WLED, carry an integer `priority`
   (1–100, default 1, higher wins; 1 is stored as an omitted `priority`) so a short schedule such as Christmas can sit
   on top of a long one such as Winter on the same lights without splitting date
-  ranges. The default schedule is the lowest tier, below every priority. WLED
-  assignments have no priority and keep exclusive resource ownership.
+  ranges. The default schedule is the lowest tier, below every priority. A WLED
+  assignment layers on its light and select entity like any other tier.
 - WLED ownership: the WLED app owns effects, palettes, segments, speed,
   intensity, and preset/playlist definitions. The designer references those
   definitions through HA and does not call the WLED API or synchronize frames
@@ -184,12 +184,11 @@ Pause stops the player; resume lets the controller apply the normal date and
 time rules again. WLED and color
 assignments participate in the same resource-overlap checks, including a WLED
 select entity, so two assignments cannot contend for the same managed resource.
-The one exception is layering: two enabled color assignments that share a light
-and overlap in dates and hours are rejected only when their priorities are
-equal (a `priority` field error); at different priorities the higher one plays.
-A WLED assignment still may not overlap any color assignment, whatever its
-priority, and a WLED or default assignment with a priority above 1 is
-rejected.
+The one exception is layering: two enabled assignments, color or WLED, that
+share a light (or WLED select) and overlap in dates and hours are rejected only
+when their priorities are equal (a `priority` field error); at different
+priorities the higher one plays. A default assignment with a priority above 1
+is rejected.
 
 A default schedule (`fallback: true` in the assignment variables) is a
 color-sequence assignment below every priority, and a draft may hold at most
@@ -208,16 +207,21 @@ exterior lights can be the default. Its sequence may loop or play once.
 Every color player is a `restart`-mode script that plays on the `lights` list
 the controller passes and exits when that list is empty. Because Lightcraft
 knows every assignment's lights and priority when it generates YAML, it fixes
-the tiers then: an assignment's higher tiers are the color assignments of
-greater priority that share one of its lights, and, for the default, every
-regular assignment including WLED. The controller computes each color player's
+the tiers then: an assignment's higher tiers are the assignments, color or
+WLED, of greater priority that share one of its lights or its WLED select, and,
+for the default, every regular assignment including WLED. The controller computes each color player's
 lights at run time as its targets minus the lights of every higher-tier
 assignment whose helper is not `idle`. HA group helpers are expanded. An
 integration group that lists `group_entities` (such as Zigbee2MQTT) is addressed
 as the group, for a single groupcast, while none of its members are owned;
 otherwise only its unowned members are addressed. Paused counts as owned,
-so a paused assignment keeps its lights dark. WLED players keep their fixed
-light and select.
+so a paused assignment keeps its lights dark. A WLED player cannot play part of
+its light: while any higher-tier helper is not `idle` the controller stops it
+and returns its helper to `idle` without turning the light off, so it owns
+nothing and lower tiers see the light as the higher tier's; once every higher
+tier is `idle` again the normal start (player `off`) restarts it and reselects
+its option. Its `finish: off` turns the light off only when no higher tier owns
+it and, unless paused, no lower tier sharing it is `running`.
 
 The controller processes assignments highest tier first: all stops, then all
 starts, then the default's stop or start, so each tier sees the ownership the
